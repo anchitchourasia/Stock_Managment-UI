@@ -1,0 +1,147 @@
+<section class="reports-page">
+  <div class="rp-header">
+    <div>
+      <h1>Reports &amp; Management Analytics</h1>
+      <p>Current Stock Ledger (Total IN / Total OUT / Closing), Category &amp; Department Consumption, and Monthly Usage</p>
+    </div>
+
+    <div class="rp-actions">
+      <button type="button" class="btn-excel" [disabled]="ledger().length === 0" (click)="exportLedgerExcel()">
+        Export Stock Ledger
+      </button>
+      <button type="button" class="btn-excel" [disabled]="analytics().monthlyUsage.length === 0" (click)="exportMonthlyExcel()">
+        Export Monthly Usage
+      </button>
+      <button type="button" class="btn-secondary" (click)="goBack()"> Back</button>
+    </div>
+  </div>
+
+  <div class="rp-error" *ngIf="loadError()">{{ loadError() }}</div>
+
+  <!-- Analytics Grid -->
+  <div class="rp-grid">
+    <!-- Category Consumption -->
+    <div class="rp-card">
+      <div class="rp-card-head">
+        <h3>Category-wise Consumption</h3>
+        <span>{{ analytics().categoryConsumption.length }} categories</span>
+      </div>
+
+      <div class="bar-list" *ngIf="analytics().categoryConsumption.length > 0; else emptyCat">
+        <div class="bar-row" *ngFor="let c of analytics().categoryConsumption">
+          <div class="bar-meta">
+            <strong>{{ c.name }}</strong>
+            <span>{{ c.quantity }} units · ₹ {{ c.value | number:'1.0-0' }}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" [style.width.%]="(c.quantity / maxCategoryQty()) * 100"></div>
+          </div>
+        </div>
+      </div>
+      <ng-template #emptyCat><p class="empty-note">No category consumption recorded yet.</p></ng-template>
+    </div>
+
+    <!-- Department Consumption -->
+    <div class="rp-card">
+      <div class="rp-card-head">
+        <h3>Department-wise Consumption</h3>
+        <span *ngIf="topDepartment() as top">Top: {{ top.departmentName }}</span>
+      </div>
+
+      <div class="bar-list" *ngIf="analytics().departmentConsumption.length > 0; else emptyDept">
+        <div class="bar-row" *ngFor="let d of analytics().departmentConsumption">
+          <div class="bar-meta">
+            <strong>{{ d.departmentName }}</strong>
+            <span>{{ d.quantity }} units · ₹ {{ d.value | number:'1.0-0' }}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill dept" [style.width.%]="(d.quantity / maxDeptQty()) * 100"></div>
+          </div>
+        </div>
+      </div>
+      <ng-template #emptyDept><p class="empty-note">No department consumption recorded yet.</p></ng-template>
+    </div>
+
+    <!-- Monthly Usage Comparison -->
+    <div class="rp-card">
+      <div class="rp-card-head">
+        <h3>Monthly Usage (Month vs Month)</h3>
+        <span>{{ analytics().monthlyUsage.length }} months</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th class="num">Total IN</th>
+              <th class="num">Total OUT</th>
+              <th class="num">OUT Value (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngIf="analytics().monthlyUsage.length === 0">
+              <td colspan="4" class="empty-note">No monthly comparison data yet.</td>
+            </tr>
+            <tr *ngFor="let m of analytics().monthlyUsage">
+              <td><strong>{{ m.month }}</strong></td>
+              <td class="num">{{ m.inQty }}</td>
+              <td class="num">{{ m.outQty }}</td>
+              <td class="num">₹ {{ m.outValue | number:'1.2-2' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Current Stock Ledger -->
+  <div class="rp-card">
+    <div class="rp-card-head">
+      <h3>Current Stock Ledger</h3>
+      <span>{{ ledger().length }} items</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Item Code</th>
+            <th>Item Name</th>
+            <th class="num">Total IN</th>
+            <th class="num">Total OUT</th>
+            <th class="num">Closing Stock</th>
+            <th class="num">Min Stock</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngIf="loading()">
+            <td colspan="7" class="empty-note">Loading stock ledger...</td>
+          </tr>
+          <tr *ngIf="!loading() && ledger().length === 0">
+            <td colspan="7" class="empty-note">No stock ledger records found.</td>
+          </tr>
+          <tr *ngFor="let row of ledger()">
+            <td><span class="code-pill">{{ row.itemCode }}</span></td>
+            <td><strong>{{ row.itemName }}</strong></td>
+            <td class="num">{{ row.totalIn }}</td>
+            <td class="num">{{ row.totalOut }}</td>
+            <td class="num"><strong>{{ row.closingStock }}</strong></td>
+            <td class="num">{{ row.minStockLevel }}</td>
+            <td>
+              <span
+                class="status-pill"
+                [class.in-stock]="row.status === 'IN_STOCK'"
+                [class.low-stock]="row.status === 'LOW_STOCK'"
+                [class.out-stock]="row.status === 'OUT_OF_STOCK' || row.status === 'BLOCKED'"
+              >
+                {{ formatStatus(row.status) }}
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

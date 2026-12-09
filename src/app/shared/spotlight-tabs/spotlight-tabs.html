@@ -1,0 +1,30 @@
+<div
+  #barEl
+  class="spotlight-bar"
+  role="tablist"
+  aria-label="Status Filter"
+  (keydown)="onKeyDown($event)"
+>
+  <div #rimLightEl class="rimlight" aria-hidden="true"></div>
+  <div #hoverPillEl class="pill hover-pill" aria-hidden="true"></div>
+  <div #activePillEl class="pill active-pill" aria-hidden="true">
+    <div class="caustic"></div>
+  </div>
+
+  <button
+    *ngFor="let tab of tabs; let i = index"
+    #tabBtn
+    type="button"
+    role="tab"
+    class="tab-btn"
+    [class.active]="tab.value === activeValue"
+    [attr.aria-selected]="tab.value === activeValue"
+    [attr.tabindex]="tab.value === activeValue ? 0 : -1"
+    (pointerenter)="onEnter(i)"
+    (pointerleave)="onLeave()"
+    (click)="selectTab(i, tab.value)"
+  >
+    <span class="tab-label">{{ tab.label }}</span>
+    <span class="tab-count" *ngIf="tab.count !== undefined">{{ tab.count }}</span>
+  </button>
+</div>

@@ -1,0 +1,576 @@
+import { ChangeDetectorRef, Component, computed, inject, OnInit, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { catchError, forkJoin, of } from 'rxjs';
+import { AuthService } from '../services/auth.service';
+import { CatalogService } from '../services/catalog.service';
+import { InventoryService, StockOutRequest, StockOutResponse } from '../services/inventory.service';
+import { RequestResponse, RequestService, RequestSummary } from '../services/request.service';
+import { exportRowsToExcel } from '../shared/excel-export';
+import { roundQty3dp, validateWholeQty } from '../shared/qty-validation';
+
+export interface StockOutRecord {
+  STOCK_OUT_ID: number;
+  OUT_DATE: string;
+  ITEM_ID: number;
+  ITEM_CODE: string;
+  ITEM_NAME: string;
+  STOCK_IN_ID: number;
+  REQUEST_ID: number;
+  OUT_BY: number | null;
+  QUANTITY_OUT: number;
+  RATE: number;
+  TOTAL_VALUE: number;
+}
+
+export interface AvailableBatch {
+  STOCK_IN_ID: number;
+  ITEM_ID: number;
+  IN_DATE: string;
+  REMAINING_QTY: number;
+  RATE: number;
+}
+
+export interface StockOutDraftLine {
+  ITEM_ID: number | null;
+  STOCK_IN_ID: number | null;
+  QUANTITY_OUT: number;
+  MAX_QUANTITY_OUT: number;
+  AVAILABLE_QTY: number | null;
+  RATE: number;
+  TOTAL_VALUE: number;
+}
+
+/**
+ * Stock OUT view: issues approved/partial Material Requests via FIFO or selected Stock IN batches.
+ */
+@Component({
+  selector: 'app-stock-out',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  templateUrl: './stock-out.html',
+  styleUrl: './stock-out.css'
+})
+export class StockOut implements OnInit {
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private pendingQueryRequestId: number | null = null;
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly authService = inject(AuthService);
+  private readonly catalogService = inject(CatalogService);
+  private readonly inventoryService = inject(InventoryService);
+  private readonly requestService = inject(RequestService);
+
+  itemsCatalog = signal<Array<{ ITEM_ID: number; ITEM_CODE: string; ITEM_NAME: string; DEFAULT_RATE: number }>>([]);
+  availableBatches = signal<AvailableBatch[]>([]);
+  approvedRequests = signal<RequestSummary[]>([]);
+
+  outDate = signal(this.todayIso());
+  requestId = signal<number | null>(null);
+  outBy = signal<number | null>(this.authService.session()?.empCode ?? null);
+  filterByItemMode = signal(false);
+
+  lines = signal<StockOutDraftLine[]>([
+    { ITEM_ID: null, STOCK_IN_ID: null, QUANTITY_OUT: 0, MAX_QUANTITY_OUT: 0, AVAILABLE_QTY: null, RATE: 0, TOTAL_VALUE: 0 }
+  ]);
+
+  records = signal<StockOutRecord[]>([]);
+  submitting = signal(false);
+  scanPulse = signal(false);
+  dispatchCount = signal<number | null>(null);
+  private scanTimer?: ReturnType<typeof setTimeout>;
+  private dispatchTimer?: ReturnType<typeof setTimeout>;
+  formError = signal('');
+  successMessage = signal('');
+
+  grandTotal = computed(() =>
+    this.lines().reduce((sum, line) => sum + (Number(line.TOTAL_VALUE) || 0), 0)
+  );
+
+  ngOnInit(): void {
+    // Auto-select Request ID when redirected from a workflow notification (?requestId=...).
+    this.route.queryParamMap.subscribe((params) => {
+      const reqId = Number(params.get('requestId'));
+      if (reqId > 0) {
+        this.pendingQueryRequestId = reqId;
+        if (this.approvedRequests().some((r) => r.requestId === reqId)) {
+          this.onRequestSelected(reqId);
+          this.pendingQueryRequestId = null;
+        }
+      }
+    });
+    this.loadData();
+  }
+
+  loadData(): void {
+    this.formError.set('');
+    forkJoin({
+      itemsPage: this.catalogService.getItems('', 0, 100),
+      stockOutPage: this.inventoryService.getStockOut(0, 20),
+      approvedPage: this.requestService.getRequests('APPROVED', null, 0, 50),
+      partialPage: this.requestService
+        .getRequests('PARTIAL', null, 0, 50)
+        .pipe(catchError(() => of({ content: [], page: 0, size: 50, totalElements: 0, totalPages: 1, last: true })))
+    }).subscribe({
+      next: ({ itemsPage, stockOutPage, approvedPage, partialPage }) => {
+        const mergedReqs = [...approvedPage.content, ...partialPage.content];
+        this.approvedRequests.set(mergedReqs);
+        this.preloadRequestDetails(mergedReqs);
+        this.itemsCatalog.set(
+          itemsPage.content.map((it) => ({
+            ITEM_ID: it.id,
+            ITEM_CODE: it.itemCode,
+            ITEM_NAME: it.itemName,
+            DEFAULT_RATE: it.lastPurchasePrice ?? it.costPrice ?? 0
+          }))
+        );
+        this.records.set(stockOutPage.content.map((r) => this.mapRecord(r)));
+        this.filterByItemMode.set(false);
+        this.requestId.set(null);
+        this.lines.set([
+          { ITEM_ID: null, STOCK_IN_ID: null, QUANTITY_OUT: 0, MAX_QUANTITY_OUT: 0, AVAILABLE_QTY: null, RATE: 0, TOTAL_VALUE: 0 }
+        ]);
+        if (this.pendingQueryRequestId && mergedReqs.some((r) => r.requestId === this.pendingQueryRequestId)) {
+          const reqId = this.pendingQueryRequestId;
+          this.pendingQueryRequestId = null;
+          this.onRequestSelected(reqId);
+        }
+        this.cdr.markForCheck();
+      },
+      error: (err: Error) => {
+        this.formError.set(err.message || 'Unable to load Stock OUT data.');
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  private requestDetailsMap = new Map<number, RequestResponse>();
+  private requestDetailsVersion = signal(0);
+
+  /** Filters Request IDs by selected item only when the user picked an item directly (item-first mode). */
+  readonly filteredApprovedRequests = computed(() => {
+    this.requestDetailsVersion();
+    const all = this.approvedRequests();
+    if (!this.filterByItemMode()) return all;
+
+    const selectedIds = this.lines()
+      .map((l) => Number(l.ITEM_ID))
+      .filter((id) => id > 0);
+    if (selectedIds.length === 0) return all;
+
+    return all.filter((req) => {
+      const detail = this.requestDetailsMap.get(req.requestId);
+      if (!detail) return true;
+      return (
+        detail.items?.some(
+          (it) => selectedIds.includes(it.stockId) && Math.max(0, (it.approvedQty || it.requestQty) - it.issuedQty) > 0
+        ) ?? false
+      );
+    });
+  });
+
+  /** Triggers a brief GPU-only scanner-beam sweep when a Request ID populates the form. */
+  private triggerScanSweep(): void {
+    if (this.scanTimer) clearTimeout(this.scanTimer);
+    this.scanPulse.set(false);
+    requestAnimationFrame(() => {
+      this.scanPulse.set(true);
+      this.scanTimer = setTimeout(() => this.scanPulse.set(false), 750);
+    });
+  }
+
+  /** Plays a smooth 3.1s left-to-right dispatch truck run on the Stock OUT road when issue succeeds. */
+  private triggerDispatchTruck(count: number): void {
+    if (this.dispatchTimer) clearTimeout(this.dispatchTimer);
+    this.dispatchCount.set(null);
+    requestAnimationFrame(() => {
+      this.dispatchCount.set(count);
+      this.dispatchTimer = setTimeout(() => this.dispatchCount.set(null), 3200);
+    });
+  }
+
+  private preloadRequestDetails(reqs: RequestSummary[]): void {
+    if (reqs.length === 0) {
+      this.requestDetailsMap.clear();
+      this.requestDetailsVersion.update((v) => v + 1);
+      return;
+    }
+    forkJoin(
+      reqs.map((r) => this.requestService.getRequestById(r.requestId).pipe(catchError(() => of(null))))
+    ).subscribe((details) => {
+      this.requestDetailsMap.clear();
+      for (const d of details) {
+        if (d) {
+          this.requestDetailsMap.set(d.requestId, d);
+        }
+      }
+      this.requestDetailsVersion.update((v) => v + 1);
+      this.cdr.markForCheck();
+    });
+  }
+
+  /** Populates draft rows from the selected request's remaining unissued items and clears item-first filtering. */
+  onRequestSelected(reqId: number | null): void {
+    this.filterByItemMode.set(false);
+    const id = Number(reqId);
+    if (!id || id <= 0) {
+      this.requestId.set(null);
+      this.lines.set([
+        { ITEM_ID: null, STOCK_IN_ID: null, QUANTITY_OUT: 0, MAX_QUANTITY_OUT: 0, AVAILABLE_QTY: null, RATE: 0, TOTAL_VALUE: 0 }
+      ]);
+      return;
+    }
+    this.requestId.set(id);
+
+    this.requestService.getRequestById(id).subscribe({
+      next: (detail) => {
+        this.requestDetailsMap.set(detail.requestId, detail);
+        this.requestDetailsVersion.update((v) => v + 1);
+        const remainingItems = (detail.items ?? []).filter(
+          (it) => Math.max(0, (it.approvedQty || it.requestQty) - it.issuedQty) > 0
+        );
+        if (remainingItems.length === 0) {
+          this.lines.set([]);
+          this.cdr.markForCheck();
+          return;
+        }
+        this.lines.set(
+          remainingItems.map((it) => {
+            const remQty = roundQty3dp((it.approvedQty || it.requestQty) - it.issuedQty);
+            return {
+              ITEM_ID: it.stockId,
+              STOCK_IN_ID: null,
+              QUANTITY_OUT: remQty,
+              MAX_QUANTITY_OUT: remQty,
+              AVAILABLE_QTY: null,
+              RATE: 0,
+              TOTAL_VALUE: 0
+            };
+          })
+        );
+        remainingItems.forEach((it, idx) => this.onItemSelected(idx, it.stockId, false));
+        this.triggerScanSweep();
+        this.cdr.markForCheck();
+      },
+      error: () => this.cdr.markForCheck()
+    });
+  }
+
+  goBack() {
+    this.router.navigate(['/dashboard']);
+  }
+
+  getBatchesForItem(itemId: number | null): AvailableBatch[] {
+    if (!itemId) return [];
+    return this.availableBatches()
+      .filter((b) => b.ITEM_ID === Number(itemId) && b.REMAINING_QTY > 0)
+      .sort((a, b) => a.IN_DATE.localeCompare(b.IN_DATE));
+  }
+
+  removeLine(index: number) {
+    if (this.lines().length <= 1) return;
+    this.lines.update((list) => list.filter((_, i) => i !== index));
+  }
+
+  onItemSelected(index: number, itemIdValue: number | null, syncRequest = true) {
+    if (syncRequest) {
+      this.filterByItemMode.set(!!itemIdValue);
+    }
+    let matchedQty: number | null = null;
+
+    if (itemIdValue) {
+      const id = Number(itemIdValue);
+      const currentReqId = this.requestId();
+      const currentDetail = currentReqId ? this.requestDetailsMap.get(currentReqId) : undefined;
+      const currentItem = currentDetail?.items?.find((it) => it.stockId === id);
+
+      if (currentItem) {
+        matchedQty = Math.max(0, (currentItem.approvedQty || currentItem.requestQty) - currentItem.issuedQty);
+      } else if (syncRequest) {
+        const match = this.findMatchingRequestForItem(id);
+        if (match) {
+          this.requestId.set(match.requestId);
+          matchedQty = match.remainingQty;
+        } else if (this.requestDetailsMap.size > 0) {
+          this.requestId.set(null);
+          matchedQty = 0;
+        }
+      }
+    } else {
+      matchedQty = 0;
+    }
+
+    this.lines.update((list) =>
+      list.map((line, i) =>
+        i === index
+          ? {
+              ...line,
+              ITEM_ID: itemIdValue,
+              STOCK_IN_ID: null,
+              QUANTITY_OUT: matchedQty !== null ? matchedQty : line.QUANTITY_OUT,
+              MAX_QUANTITY_OUT: matchedQty !== null ? matchedQty : line.MAX_QUANTITY_OUT,
+              AVAILABLE_QTY: null,
+              RATE: 0,
+              TOTAL_VALUE: 0
+            }
+          : line
+      )
+    );
+
+    if (itemIdValue) {
+      const id = Number(itemIdValue);
+      this.inventoryService.getAvailableBatches(id).subscribe({
+        next: (batches) => {
+          const mapped: AvailableBatch[] = batches.map((b) => ({
+            STOCK_IN_ID: b.stockInId,
+            ITEM_ID: b.itemId,
+            IN_DATE: b.inDate,
+            REMAINING_QTY: b.remainingQty,
+            RATE: b.rate
+          }));
+          this.availableBatches.update((all) => [
+            ...all.filter((b) => b.ITEM_ID !== id),
+            ...mapped
+          ]);
+          const totalAvail = mapped.reduce((sum, b) => sum + (b.REMAINING_QTY > 0 ? b.REMAINING_QTY : 0), 0);
+          this.lines.update((list) =>
+            list.map((line, i) => {
+              if (i !== index) return line;
+              const cappedQty =
+                totalAvail > 0 && line.MAX_QUANTITY_OUT > 0
+                  ? Math.min(line.MAX_QUANTITY_OUT, totalAvail)
+                  : line.QUANTITY_OUT;
+              const pricing = this.computeBatchRateAndTotal(id, line.STOCK_IN_ID, cappedQty);
+              return {
+                ...line,
+                AVAILABLE_QTY: totalAvail,
+                QUANTITY_OUT: cappedQty,
+                RATE: pricing.rate,
+                TOTAL_VALUE: pricing.total
+              };
+            })
+          );
+          this.cdr.markForCheck();
+        },
+        error: () => this.cdr.markForCheck()
+      });
+    }
+  }
+
+  private findMatchingRequestForItem(itemId: number): { requestId: number; remainingQty: number } | null {
+    for (const req of this.approvedRequests()) {
+      const detail = this.requestDetailsMap.get(req.requestId);
+      const unissued = detail?.items?.find(
+        (it) => it.stockId === itemId && Math.max(0, (it.approvedQty || it.requestQty) - it.issuedQty) > 0
+      );
+      if (unissued) {
+        return {
+          requestId: req.requestId,
+          remainingQty: roundQty3dp((unissued.approvedQty || unissued.requestQty) - unissued.issuedQty)
+        };
+      }
+    }
+    for (const req of this.approvedRequests()) {
+      const detail = this.requestDetailsMap.get(req.requestId);
+      const anyMatch = detail?.items?.find((it) => it.stockId === itemId);
+      if (anyMatch) {
+        return { requestId: req.requestId, remainingQty: 0 };
+      }
+    }
+    return null;
+  }
+
+  onQuantityChange(index: number, value: number) {
+    const qty = Math.max(0, Number(value) || 0);
+    this.lines.update((list) =>
+      list.map((line, i) => {
+        if (i !== index) return line;
+        const pricing = this.computeBatchRateAndTotal(line.ITEM_ID, line.STOCK_IN_ID, qty);
+        return {
+          ...line,
+          QUANTITY_OUT: qty,
+          RATE: pricing.rate,
+          TOTAL_VALUE: pricing.total
+        };
+      })
+    );
+  }
+
+  onBatchSelected(index: number, batchIdValue: number | null) {
+    this.lines.update((list) =>
+      list.map((line, i) => {
+        if (i !== index) return line;
+        const pricing = this.computeBatchRateAndTotal(line.ITEM_ID, batchIdValue, line.QUANTITY_OUT);
+        return {
+          ...line,
+          STOCK_IN_ID: batchIdValue,
+          RATE: pricing.rate,
+          TOTAL_VALUE: pricing.total
+        };
+      })
+    );
+  }
+
+  /** Computes effective rate & total from either the chosen batch or FIFO allocation across available batches. */
+  private computeBatchRateAndTotal(
+    itemId: number | null,
+    batchId: number | null,
+    qtyOut: number
+  ): { rate: number; total: number } {
+    if (!itemId || qtyOut <= 0) return { rate: 0, total: 0 };
+
+    if (batchId) {
+      const batch = this.availableBatches().find((b) => b.STOCK_IN_ID === Number(batchId));
+      if (!batch) return { rate: 0, total: 0 };
+      const rate = Number(batch.RATE) || 0;
+      return { rate, total: Math.round(qtyOut * rate * 100) / 100 };
+    }
+
+    const fifoBatches = this.getBatchesForItem(itemId);
+    if (fifoBatches.length === 0) return { rate: 0, total: 0 };
+
+    let remainingToAllocate = qtyOut;
+    let totalCost = 0;
+    let allocatedQty = 0;
+    for (const batch of fifoBatches) {
+      if (remainingToAllocate <= 0) break;
+      const take = Math.min(remainingToAllocate, batch.REMAINING_QTY);
+      totalCost += take * (Number(batch.RATE) || 0);
+      allocatedQty += take;
+      remainingToAllocate -= take;
+    }
+
+    if (allocatedQty <= 0) return { rate: 0, total: 0 };
+    const effectiveRate = Math.round((totalCost / allocatedQty) * 100) / 100;
+    return {
+      rate: effectiveRate,
+      total: Math.round(totalCost * 100) / 100
+    };
+  }
+
+  trackByIndex(index: number): number {
+    return index;
+  }
+
+  /** Validates availability, request limits, and 2dp precision before issuing stock (guarded against double-submit). */
+  submitStockOut() {
+    if (this.submitting()) return;
+    this.formError.set('');
+    this.successMessage.set('');
+
+    if (!this.outDate()) {
+      this.formError.set('Out Date is mandatory.');
+      return;
+    }
+    if (!this.requestId() || Number(this.requestId()) <= 0) {
+      this.formError.set('Request ID must be a positive number.');
+      return;
+    }
+
+    const currentLines = this.lines();
+    if (currentLines.length === 0) {
+      this.formError.set('No remaining items to issue for this request.');
+      return;
+    }
+    for (let i = 0; i < currentLines.length; i++) {
+      const l = currentLines[i];
+      if (!l.ITEM_ID) {
+        this.formError.set(`Row ${i + 1}: Item is mandatory.`);
+        return;
+      }
+      if (l.AVAILABLE_QTY === 0) {
+        this.formError.set(
+          `Row ${i + 1}: Item is out of stock (0 available). Remove this row (×) to issue the remaining in-stock items.`
+        );
+        return;
+      }
+      const qtyErr = validateWholeQty(l.QUANTITY_OUT, `Row ${i + 1}: Quantity Out`, 10, false);
+      if (qtyErr) {
+        this.formError.set(qtyErr);
+        return;
+      }
+      if (l.MAX_QUANTITY_OUT > 0 && l.QUANTITY_OUT > l.MAX_QUANTITY_OUT) {
+        this.formError.set(
+          `Row ${i + 1}: Quantity Out (${l.QUANTITY_OUT}) cannot exceed remaining approved quantity (${l.MAX_QUANTITY_OUT}).`
+        );
+        return;
+      }
+      if (l.AVAILABLE_QTY !== null && l.QUANTITY_OUT > l.AVAILABLE_QTY) {
+        this.formError.set(
+          `Row ${i + 1}: Quantity Out (${l.QUANTITY_OUT}) exceeds total available stock (${l.AVAILABLE_QTY}).`
+        );
+        return;
+      }
+      if (l.STOCK_IN_ID) {
+        const batch = this.availableBatches().find((b) => b.STOCK_IN_ID === Number(l.STOCK_IN_ID));
+        if (batch && l.QUANTITY_OUT > batch.REMAINING_QTY) {
+          this.formError.set(
+            `Row ${i + 1}: Quantity Out (${l.QUANTITY_OUT}) exceeds batch ${batch.STOCK_IN_ID} remaining (${batch.REMAINING_QTY}).`
+          );
+          return;
+        }
+      }
+    }
+
+    const payload: StockOutRequest = {
+      outDate: this.outDate() || undefined,
+      requestId: Number(this.requestId()),
+      items: currentLines.map((l) => ({
+        itemId: Number(l.ITEM_ID),
+        stockInId: l.STOCK_IN_ID ? Number(l.STOCK_IN_ID) : null,
+        quantityOut: Number(l.QUANTITY_OUT)
+      }))
+    };
+
+    this.submitting.set(true);
+    this.inventoryService.issueStock(payload).subscribe({
+      next: (created) => {
+        this.submitting.set(false);
+        this.successMessage.set(`${created.length} Stock OUT line(s) issued successfully.`);
+        this.triggerDispatchTruck(created.length);
+        this.loadData();
+      },
+      error: (err: Error) => {
+        this.submitting.set(false);
+        this.formError.set(err.message || 'Failed to issue stock.');
+      }
+    });
+  }
+
+  private mapRecord(r: StockOutResponse): StockOutRecord {
+    return {
+      STOCK_OUT_ID: r.stockOutId,
+      OUT_DATE: r.outDate,
+      ITEM_ID: r.itemId,
+      ITEM_CODE: r.itemCode,
+      ITEM_NAME: r.itemName,
+      STOCK_IN_ID: r.stockInId,
+      REQUEST_ID: r.requestId,
+      OUT_BY: r.outBy,
+      QUANTITY_OUT: r.quantityOut,
+      RATE: r.rate,
+      TOTAL_VALUE: r.totalValue
+    };
+  }
+
+  private todayIso(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  exportExcel() {
+    const rows = this.records().map((r) => ({
+      'Stock OUT ID': r.STOCK_OUT_ID,
+      'Out Date': r.OUT_DATE,
+      'Item Code': r.ITEM_CODE,
+      'Item Name': r.ITEM_NAME,
+      'Stock IN ID': r.STOCK_IN_ID,
+      'Request ID': r.REQUEST_ID,
+      'Out By': r.OUT_BY ?? '',
+      'Quantity Out': r.QUANTITY_OUT,
+      'Rate (INR)': r.RATE,
+      'Total Value (INR)': r.TOTAL_VALUE
+    }));
+    exportRowsToExcel(rows, 'Stock OUT', 'stock_out');
+  }
+}

@@ -1,0 +1,645 @@
+<div
+  class="dashboard"
+  [class.sidebar-collapsed]="isSidebarCollapsed"
+  [class.mobile-sidebar-open]="isMobileSidebarOpen"
+>
+  <div
+    class="sidebar-backdrop"
+    *ngIf="isMobileSidebarOpen"
+    (click)="closeMobileSidebar()"
+  ></div>
+
+  <!-- Sliding Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <img src="/heg-logo.png" alt="HEG Logo" class="brand-logo" />
+      </div>
+
+      <div class="brand-text">
+        <h2>Inventory &amp;</h2>
+        <span>Asset Management</span>
+      </div>
+
+      <app-glass-cube></app-glass-cube>
+    </div>
+
+    <div class="perf-strip" aria-hidden="true">
+      <i *ngFor="let _ of [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]"></i>
+    </div>
+
+    <nav class="navigation" aria-label="Primary Navigation">
+      <ng-container *ngFor="let item of visibleMenuItems()">
+        <ng-container *ngIf="item.children; else singleOrDisabled">
+          <button
+            type="button"
+            class="nav-parent"
+            [class.active]="isParentRouteActive(item)"
+            (click)="toggleSubmenu(item)"
+          >
+            <span class="edge-bar" aria-hidden="true"></span>
+            <span class="rail-tip" *ngIf="isSidebarCollapsed">{{ item.name }}</span>
+            <span class="nav-icon" [ngSwitch]="item.key">
+              <svg *ngSwitchCase="'requests'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                <rect x="9" y="3" width="6" height="4" rx="1" />
+                <path d="M9 12h6M9 16h4" stroke-linecap="round" />
+              </svg>
+
+              <svg *ngSwitchCase="'returns'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <path d="M9 14L4 9l5-5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span class="nav-label">{{ item.name }}</span>
+            <svg
+              class="nav-chev"
+              *ngIf="!isSidebarCollapsed"
+              [class.open]="openSubmenus[item.key]"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <div class="sub-nav" *ngIf="openSubmenus[item.key] && !isSidebarCollapsed">
+            <a
+              *ngFor="let sub of item.children"
+              [routerLink]="sub.route"
+              routerLinkActive="sub-active"
+              (click)="onNavClick()"
+            >
+              <span class="sub-label">{{ sub.name }}</span>
+              <span class="sub-count" *ngIf="sub.count !== undefined">{{ sub.count }}</span>
+            </a>
+          </div>
+        </ng-container>
+
+        <ng-template #singleOrDisabled>
+        <a
+          *ngIf="item.route; else disabledNav"
+          [routerLink]="item.route"
+          routerLinkActive="active"
+          (click)="onNavClick()"
+        >
+          <span class="edge-bar" aria-hidden="true"></span>
+          <span class="rail-tip" *ngIf="isSidebarCollapsed">{{ item.name }}</span>
+          <span class="nav-icon" [ngSwitch]="item.key">
+            <svg *ngSwitchCase="'dashboard'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <rect x="3" y="3" width="7.5" height="7.5" rx="1.8" />
+              <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" />
+              <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" />
+              <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" />
+            </svg>
+
+            <svg *ngSwitchCase="'inventory'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M12 3L20 7.5V16.5L12 21L4 16.5V7.5L12 3Z" />
+              <path d="M12 12L20 7.5M12 12L4 7.5M12 12V21" />
+            </svg>
+
+            <svg *ngSwitchCase="'stock-in'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M12 3V15M12 15L7.5 10.5M12 15L16.5 10.5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M4 17V19C4 20.1 4.9 21 6 21H18C19.1 21 20 20.1 20 19V17" stroke-linecap="round" />
+            </svg>
+
+            <svg *ngSwitchCase="'stock-out'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M12 15V3M12 3L7.5 7.5M12 3L16.5 7.5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M4 17V19C4 20.1 4.9 21 6 21H18C19.1 21 20 20.1 20 19V17" stroke-linecap="round" />
+            </svg>
+
+            <svg *ngSwitchCase="'requests'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+              <rect x="9" y="3" width="6" height="4" rx="1" />
+              <path d="M9 12h6M9 16h4" stroke-linecap="round" />
+            </svg>
+
+            <svg *ngSwitchCase="'returns'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M9 14L4 9l5-5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" stroke-linecap="round" />
+            </svg>
+
+            <svg *ngSwitchCase="'audit-logs'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M12 8v4l3 2" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="12" cy="12" r="9" />
+            </svg>
+
+            <svg *ngSwitchCase="'reports'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M4 19H20" />
+              <rect x="6" y="11" width="3" height="8" rx="1" />
+              <rect x="10.5" y="7" width="3" height="12" rx="1" />
+              <rect x="15" y="4" width="3" height="15" rx="1" />
+            </svg>
+          </span>
+          <span class="nav-label">{{ item.name }}</span>
+        </a>
+
+        <ng-template #disabledNav>
+          <button
+            type="button"
+            class="nav-disabled"
+            [title]="isSidebarCollapsed ? item.name + ' (Coming soon)' : 'Coming soon'"
+            disabled
+          >
+            <span class="nav-icon" [ngSwitch]="item.key">
+              <svg *ngSwitchCase="'assets'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="3" y="4" width="18" height="12" rx="2" />
+                <path d="M8 20H16M12 16V20" />
+              </svg>
+
+              <svg *ngSwitchCase="'licences'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <rect x="4" y="4" width="16" height="16" rx="2.5" />
+                <path d="M8 9H16M8 13H13M8 17H11" />
+              </svg>
+
+              <svg *ngSwitchCase="'transfers'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <path d="M7 7H19M19 7L15.5 3.5M19 7L15.5 10.5" />
+                <path d="M17 17H5M5 17L8.5 13.5M5 17L8.5 20.5" />
+              </svg>
+
+              <svg *ngSwitchCase="'settings'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <circle cx="12" cy="12" r="3.2" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </span>
+            <span class="nav-label">{{ item.name }}</span>
+          </button>
+        </ng-template>
+        </ng-template>
+      </ng-container>
+    </nav>
+
+    <!-- Safelight Queue Card -->
+    <div class="sidebar-queue" *ngIf="!isSidebarCollapsed">
+      <div class="queue-head">
+        <span>Store Queue · <b>{{ lowStockItems.length }}</b></span>
+        <small>live</small>
+      </div>
+      <a class="queue-item" routerLink="/inventory">
+        <svg class="q-ring" viewBox="0 0 36 36">
+          <circle cx="18" cy="18" r="14" class="q-track" />
+          <circle cx="18" cy="18" r="14" class="q-arc" [attr.stroke-dasharray]="(lowStockItems.length ? 62 : 0) + ' 100'" />
+        </svg>
+        <div class="q-info">
+          <strong>Low Stock Items</strong>
+          <span>{{ lowStockItems.length }} alerts active</span>
+        </div>
+      </a>
+      <a class="queue-item" routerLink="/material-requests">
+        <svg class="q-ring" viewBox="0 0 36 36">
+          <circle cx="18" cy="18" r="14" class="q-track" />
+          <circle cx="18" cy="18" r="14" class="q-arc accent" [attr.stroke-dasharray]="(notifications.length ? 38 : 0) + ' 100'" />
+        </svg>
+        <div class="q-info">
+          <strong>Pending Approval</strong>
+          <span>{{ notifications.length }} awaiting review</span>
+        </div>
+      </a>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <div class="main-wrapper">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button
+          type="button"
+          class="sidebar-toggle"
+          (click)="toggleSidebar()"
+          aria-label="Toggle Sidebar"
+          title="Toggle Sidebar"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 6H20M4 12H16M4 18H20" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <div class="search-wrap">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20L16.5 16.5" stroke-linecap="round" />
+            </svg>
+            <input
+              type="text"
+              placeholder="Quick jump or search..."
+              [ngModel]="globalSearch()"
+              (ngModelChange)="globalSearch.set($event); isSearchOpen.set(true)"
+              (focus)="isSearchOpen.set(true); isNotificationsOpen.set(false); isProfileOpen.set(false)"
+            />
+            <kbd class="kbd-hint">Ctrl K</kbd>
+          </div>
+
+          <div class="popover search-popover" *ngIf="isSearchOpen()">
+            <div class="popover-title">Quick Navigation</div>
+            <button
+              type="button"
+              class="popover-item"
+              *ngFor="let item of searchResults()"
+              (click)="navigateTo(item.route)"
+            >
+              <span>{{ item.label }}</span>
+              <span class="tag">{{ item.category }}</span>
+            </button>
+            <div class="popover-empty" *ngIf="searchResults().length === 0">No matching pages or items.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <app-aquarium-toggle></app-aquarium-toggle>
+
+        <div class="popover-anchor">
+          <button type="button" class="notification" (click)="toggleNotifications()" aria-label="Notifications">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span class="badge" *ngIf="notifications.length > 0">{{ notifications.length }}</span>
+          </button>
+
+          <div class="popover notif-popover" *ngIf="isNotificationsOpen()">
+            <div class="popover-title">Workflow Notifications ({{ notifications.length }})</div>
+            <button
+              type="button"
+              class="notif-item"
+              *ngFor="let n of notifications"
+              (click)="navigateTo(n.route, n.queryParams)"
+            >
+              <span class="notif-dot" [class.alert]="n.type === 'alert'"></span>
+              <div>
+                <strong>{{ n.title }}</strong>
+                <small>{{ n.detail }}</small>
+              </div>
+            </button>
+            <div class="popover-empty" *ngIf="notifications.length === 0">No pending workflow notifications.</div>
+          </div>
+        </div>
+
+        <div class="popover-anchor">
+          <button type="button" class="profile" (click)="toggleProfile()">
+            <div class="avatar">{{ profileInitials() }}</div>
+            <span class="profile-name">{{ profileLabel() }}</span>
+            <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 9L12 15L18 9" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <div class="popover profile-popover" *ngIf="isProfileOpen()">
+            <div class="profile-meta">
+              <strong>{{ profileLabel() }}</strong>
+              <small>{{ profileRoles() }}</small>
+            </div>
+            <button type="button" class="popover-item" (click)="navigateTo('/dashboard')">Dashboard</button>
+            <button type="button" class="popover-item" (click)="navigateTo('/audit-logs')">Audit Logs</button>
+            <button type="button" class="popover-item danger" (click)="signOut()">Sign Out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <ng-container *ngIf="isDashboardOverview; else routedPage">
+        <!-- Page Title -->
+        <section class="page-heading">
+          <h1>
+            Dashboard
+            <span class="count-badge" *ngIf="isDeptScopedOnly()">{{ currentSession()?.deptName || 'Department' }}</span>
+          </h1>
+        </section>
+
+        <!-- KPI Cards -->
+        <section class="stats-grid">
+          <div class="stat-card" *ngFor="let stat of stats" [ngClass]="stat.color" [appSpotlightCard]="stat.color">
+            <div class="stat-icon" [ngSwitch]="stat.key">
+              <svg *ngSwitchCase="'value'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 3L20 7.5V16.5L12 21L4 16.5V7.5L12 3Z" />
+                <path d="M12 12L20 7.5M12 12L4 7.5M12 12V21" />
+              </svg>
+
+              <svg *ngSwitchCase="'stock'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 8.5L12 3.5L3 8.5V15.5L12 20.5L21 15.5V8.5Z" />
+                <path d="M3.3 8.7L12 13.5L20.7 8.7M12 13.5V20.5" />
+              </svg>
+
+              <svg *ngSwitchCase="'assets'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="4" width="18" height="12" rx="2" />
+                <path d="M8 20H16M12 16V20" />
+              </svg>
+
+              <svg *ngSwitchCase="'licences'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="9" r="5" />
+                <path d="M9 13.5L7.5 21L12 18.5L16.5 21L15 13.5" />
+              </svg>
+            </div>
+
+            <div class="stat-details">
+              <p class="stat-title">{{ stat.title }}</p>
+              <h2 class="stat-value">{{ stat.value }}</h2>
+              <div class="stat-footer">
+                <span class="mini-wave" [ngClass]="stat.color" aria-hidden="true"></span>
+                <span class="growth">↑ {{ stat.change }}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Analytics Grid -->
+        <section class="analytics-grid">
+          <div class="panel category-panel">
+            <div class="panel-header">
+              <h3>
+                <i class="label-dot" aria-hidden="true"></i>{{ isDeptScopedOnly() ? 'Department Spend by Category' : 'Inventory Value by Category' }}
+                <span class="count-badge" *ngIf="categories.length > 0">{{ categories.length }}</span>
+              </h3>
+            </div>
+
+            <div class="category-content">
+              <div class="donut-wrapper">
+                <svg class="donut-svg" viewBox="0 0 156 156" role="img" aria-label="Inventory Value by Category">
+                  <g transform="rotate(-90 78 78)">
+                    <circle
+                      *ngFor="let slice of categories"
+                      cx="78"
+                      cy="78"
+                      r="58"
+                      fill="transparent"
+                      [attr.stroke]="slice.color"
+                      stroke-width="26"
+                      [attr.stroke-dasharray]="slice.dashArray"
+                      [attr.stroke-dashoffset]="slice.dashOffset"
+                    />
+                  </g>
+                </svg>
+
+                <div class="donut-center" [title]="stats[0].value">
+                  <strong>{{ compactTotalValue }}</strong>
+                  <span>Total Value</span>
+                </div>
+              </div>
+
+              <div class="legend">
+                <div class="legend-item" *ngFor="let category of categories">
+                  <span class="legend-dot" [style.background]="category.color"></span>
+                  <span class="legend-name">{{ category.name }}</span>
+                  <strong>{{ category.percent }}%</strong>
+                </div>
+                <div class="popover-empty" *ngIf="categories.length === 0">No category data yet.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel used-panel">
+            <div class="panel-header">
+              <h3>
+                <i class="label-dot" aria-hidden="true"></i>Top Used Items
+                <span class="count-badge" *ngIf="usedItems.length > 0">{{ usedItems.length }}</span>
+              </h3>
+              <a *ngIf="canViewInventory()" routerLink="/inventory">View All →</a>
+            </div>
+
+            <div class="used-list">
+              <div class="popover-empty" *ngIf="usedItems.length === 0">No usage data yet.</div>
+              <div class="used-item" *ngFor="let item of usedItems; let i = index">
+                <span class="rank">{{ i + 1 }}</span>
+
+                <span class="item-icon" [ngSwitch]="item.icon" aria-hidden="true">
+                  <svg *ngSwitchCase="'ream'" viewBox="0 0 24 24" fill="none">
+                    <rect x="6" y="4" width="12" height="16" rx="2" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6" />
+                    <path d="M9 9H15M9 13H15M9 16H13" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round" />
+                  </svg>
+
+                  <svg *ngSwitchCase="'sanitizer'" viewBox="0 0 24 24" fill="none">
+                    <path d="M10 3H14M12 3V6M8 8H16V19C16 20.1 15.1 21 14 21H10C8.9 21 8 20.1 8 19V8Z" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6" />
+                    <path d="M12 11.5V16.5M9.5 14H14.5" stroke="#0284c7" stroke-width="1.5" stroke-linecap="round" />
+                  </svg>
+
+                  <svg *ngSwitchCase="'bottle'" viewBox="0 0 24 24" fill="none">
+                    <path d="M10 3H14V6L16 8.5V19.5C16 20.3 15.3 21 14.5 21H9.5C8.7 21 8 20.3 8 19.5V8.5L10 6V3Z" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.6" />
+                    <path d="M8 13H16" stroke="#3b82f6" stroke-width="1.4" />
+                  </svg>
+
+                  <svg *ngSwitchCase="'toner'" viewBox="0 0 24 24" fill="none">
+                    <rect x="4" y="8" width="16" height="8" rx="2.5" fill="#e2e8f0" stroke="#334155" stroke-width="1.6" />
+                    <circle cx="8" cy="12" r="1.4" fill="#334155" />
+                    <path d="M12 12H17" stroke="#334155" stroke-width="1.6" stroke-linecap="round" />
+                  </svg>
+
+                  <svg *ngSwitchCase="'spray'" viewBox="0 0 24 24" fill="none">
+                    <path d="M9 5H14L16 8V20H8V8L9 5Z" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" />
+                    <path d="M14 5H18M11 11V16" stroke="#16a34a" stroke-width="1.5" stroke-linecap="round" />
+                  </svg>
+
+                  <svg *ngSwitchDefault viewBox="0 0 24 24" fill="none">
+                    <path d="M12 3L20 7.5V16.5L12 21L4 16.5V7.5L12 3Z" fill="#fef3c7" stroke="#d97706" stroke-width="1.6" stroke-linejoin="round" />
+                    <path d="M12 12L20 7.5M12 12L4 7.5M12 12V21" stroke="#d97706" stroke-width="1.5" stroke-linejoin="round" />
+                  </svg>
+                </span>
+
+                <span class="item-name">{{ item.name }}</span>
+                <strong class="item-qty">{{ item.quantity }}</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Warehouse low-stock & stock-ledger panels are hidden for department-scoped (REQUESTER/APPROVER) users -->
+          <div class="panel low-stock-panel" *ngIf="!isDeptScopedOnly()">
+            <div class="panel-header">
+              <h3>
+                <i class="label-dot alert-dot" aria-hidden="true"></i>Low Stock Items
+                <span class="count-badge alert" *ngIf="lowStockItems.length > 0">{{ lowStockItems.length }}</span>
+              </h3>
+              <a routerLink="/inventory">View All →</a>
+            </div>
+
+            <div class="low-stock-list">
+              <div class="popover-empty" *ngIf="lowStockItems.length === 0">No low stock alerts.</div>
+              <div class="stock-alert" *ngFor="let item of lowStockItems">
+                <div class="warning-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 3.5L21 19.5H3L12 3.5Z" stroke-linejoin="round" />
+                    <path d="M12 9.5V13.5" stroke-linecap="round" />
+                    <circle cx="12" cy="16.5" r="0.8" fill="currentColor" stroke="none" />
+                  </svg>
+                </div>
+
+                <div class="stock-info">
+                  <strong>{{ item.name }}</strong>
+                  <span>(Stock: {{ item.stock }})</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Bottom Summary -->
+        <section class="bottom-grid">
+          <div class="panel summary-panel" *ngIf="!isDeptScopedOnly()">
+            <div class="panel-header">
+              <h3>
+                <i class="label-dot" aria-hidden="true"></i>Current Stock Ledger
+                <span class="count-badge" *ngIf="recentInventoryUpdates.length > 0">{{ recentInventoryUpdates.length }}</span>
+              </h3>
+              <a routerLink="/reports">Full Report →</a>
+            </div>
+
+            <div class="table-container table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item Code</th>
+                    <th>Item Name</th>
+                    <th>Total IN</th>
+                    <th>Total OUT</th>
+                    <th>Closing Stock</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  <tr *ngIf="recentInventoryUpdates.length === 0">
+                    <td colspan="6" style="text-align: center; color: #64748b; padding: 18px;">No stock ledger rows yet.</td>
+                  </tr>
+                  <tr *ngFor="let row of recentInventoryUpdates">
+                    <td><strong>{{ row.itemCode }}</strong></td>
+                    <td>{{ row.name }}</td>
+                    <td>{{ row.totalIn }}</td>
+                    <td>{{ row.totalOut }}</td>
+                    <td><strong>{{ row.closingStock }}</strong></td>
+                    <td><span class="status" [ngClass]="row.statusClass">{{ row.status }}</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel activity-panel">
+            <div class="panel-header">
+              <h3>
+                <i class="label-dot" aria-hidden="true"></i>Recent Activity
+                <span class="count-badge" *ngIf="recentActivities.length > 0">{{ recentActivities.length }}</span>
+              </h3>
+              <a [routerLink]="recentActivityRoute()">View All →</a>
+            </div>
+
+            <div class="activity-list">
+              <div class="popover-empty" *ngIf="recentActivities.length === 0">No recent activity yet.</div>
+              <div class="activity-item" *ngFor="let act of recentActivities">
+                <div class="activity-icon" [ngClass]="act.bgClass">{{ act.icon }}</div>
+                <div>
+                  <strong>{{ act.title }}</strong>
+                  <p>{{ act.detail }}</p>
+                  <small>{{ act.time }}</small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Management Consumption & Monthly Comparison -->
+        <section class="analytics-grid" style="margin-top: 18px;">
+          <div class="panel">
+            <div class="panel-header">
+              <h3>
+                <i class="label-dot" aria-hidden="true"></i>Category Consumption
+                <span class="count-badge" *ngIf="categoryConsumption.length > 0">{{ categoryConsumption.length }}</span>
+              </h3>
+              <a routerLink="/reports">Details →</a>
+            </div>
+            <div class="used-list">
+              <div class="popover-empty" *ngIf="categoryConsumption.length === 0">No category consumption yet.</div>
+              <div class="used-item" *ngFor="let c of categoryConsumption">
+                <span class="item-name">{{ c.name }}</span>
+                <strong class="item-qty">{{ c.quantity }} units (₹ {{ c.value | number:'1.0-0' }})</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h3>
+                <i class="label-dot" aria-hidden="true"></i>Department Consumption
+                <span class="count-badge" *ngIf="departmentConsumption.length > 0">{{ departmentConsumption.length }}</span>
+              </h3>
+              <a routerLink="/reports">Details →</a>
+            </div>
+            <div class="used-list">
+              <div class="popover-empty" *ngIf="departmentConsumption.length === 0">No department consumption yet.</div>
+              <div class="used-item" *ngFor="let d of departmentConsumption">
+                <span class="item-name">{{ d.departmentName }}</span>
+                <strong class="item-qty">{{ d.quantity }} units (₹ {{ d.value | number:'1.0-0' }})</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h3>
+                <i class="label-dot" aria-hidden="true"></i>Monthly Usage (IN vs OUT)
+                <span class="count-badge" *ngIf="monthlyUsage.length > 0">{{ monthlyUsage.length }}</span>
+              </h3>
+              <a routerLink="/reports">Compare →</a>
+            </div>
+            <div class="used-list">
+              <div class="popover-empty" *ngIf="monthlyUsage.length === 0">No monthly usage data yet.</div>
+              <div class="used-item" *ngFor="let m of monthlyUsage">
+                <span class="item-name">{{ m.month }}</span>
+                <strong class="item-qty">IN {{ m.inQty }} · OUT {{ m.outQty }} (₹ {{ m.outValue | number:'1.0-0' }})</strong>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Expiry Tracking & Near-Expiry Usage Suggestions (hidden for department-scoped users) -->
+        <section class="panel" style="margin-top: 18px;" *ngIf="!isDeptScopedOnly()">
+          <div class="panel-header">
+            <h3>
+              <i class="label-dot alert-dot" aria-hidden="true"></i>Expiry Tracking · Next 30 Days
+              <span class="count-badge alert" *ngIf="expiringBatches.length > 0">{{ expiringBatches.length }}</span>
+            </h3>
+            <a routerLink="/stock-out">Issue FIFO →</a>
+          </div>
+
+          <div class="table-container table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Batch QR</th>
+                  <th>Item</th>
+                  <th>Expiry Date</th>
+                  <th>Remaining Qty</th>
+                  <th>Days Left</th>
+                  <th>Usage Suggestion</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngIf="expiringBatches.length === 0">
+                  <td colspan="6" style="text-align: center; color: #64748b; padding: 18px;">
+                    No batches expiring within the next 30 days.
+                  </td>
+                </tr>
+                <tr *ngFor="let b of expiringBatches">
+                  <td><strong>{{ b.batchQrCode }}</strong></td>
+                  <td>{{ b.itemName }} ({{ b.itemCode }})</td>
+                  <td>{{ b.expiryDate }}</td>
+                  <td>{{ b.remainingQty }}</td>
+                  <td>
+                    <span class="status" [ngClass]="b.daysLeft <= 7 ? 'critical' : 'warning'">{{ b.daysLeft }}d</span>
+                  </td>
+                  <td>{{ b.suggestion }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </ng-container>
+
+      <ng-template #routedPage>
+        <router-outlet></router-outlet>
+      </ng-template>
+    </main>
+  </div>
+</div>

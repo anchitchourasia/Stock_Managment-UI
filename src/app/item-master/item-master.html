@@ -1,0 +1,477 @@
+<section class="item-master">
+  <!-- Header -->
+  <div class="im-header">
+    <div class="im-title-wrap">
+      <div class="im-badge" aria-hidden="true">I</div>
+      <div>
+        <h1>Item Master</h1>
+        <p>Centralized catalog, thresholds, pricing &amp; stock balances (Single Warehouse)</p>
+      </div>
+    </div>
+
+    <div class="im-header-actions">
+      <button
+        type="button"
+        class="btn-excel"
+        [disabled]="filteredItems().length === 0"
+        (click)="exportExcel()"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 3v12m0 0l-4-4m4 4l4-4" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" />
+        </svg>
+        Export Excel
+      </button>
+
+      <button *ngIf="canReceiveStock()" type="button" class="btn-secondary" (click)="goToStockIn()">
+        + Receive Stock (Stock IN)
+      </button>
+
+      <button *ngIf="canManageCatalog()" type="button" class="btn-secondary" (click)="openCategoryModal('category')">
+        + Category
+      </button>
+
+      <button *ngIf="canManageCatalog()" type="button" class="btn-primary" (click)="openAddModal()">
+        <span>+</span> Add Item
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Card -->
+  <div class="im-card">
+    <div class="form-error" *ngIf="loadError()" style="margin-bottom: 12px;">{{ loadError() }}</div>
+
+    <!-- Filters -->
+    <div class="im-toolbar">
+      <div class="im-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M20 20L16.5 16.5" stroke-linecap="round" />
+        </svg>
+        <input
+          type="text"
+          placeholder="Search by code, name, barcode or vendor..."
+          [ngModel]="searchTerm()"
+          (ngModelChange)="onSearchChange($event)"
+        />
+      </div>
+
+      <div class="im-filters">
+        <select [ngModel]="selectedCategoryId() ?? ''" (ngModelChange)="onCategoryFilterChange($event)" aria-label="Filter by Category">
+          <option value="">All Categories</option>
+          <option *ngFor="let cat of categories()" [value]="cat.CATEGORY_ID">{{ cat.CATEGORY_NAME }}</option>
+        </select>
+
+        <select [ngModel]="selectedSubCategoryId() ?? ''" (ngModelChange)="onSubCategoryFilterChange($event)" aria-label="Filter by Sub-Category">
+          <option value="">All Sub-Categories</option>
+          <option *ngFor="let sub of availableFilterSubCategories()" [value]="sub.ID">{{ sub.NAME }}</option>
+        </select>
+
+        <select [ngModel]="selectedUnitId() ?? ''" (ngModelChange)="onUnitFilterChange($event)" aria-label="Filter by Unit">
+          <option value="">All Units</option>
+          <option *ngFor="let u of units()" [value]="u.UNIT_ID">{{ u.UNIT_NAME }}</option>
+        </select>
+
+        <select [ngModel]="selectedStatus()" (ngModelChange)="onStatusFilterChange($event)" aria-label="Filter by Status">
+          <option value="ALL">All Status</option>
+          <option value="ACTIVE">Active</option>
+          <option value="LOW_STOCK">Low Stock</option>
+          <option value="OUT_OF_STOCK">Out of Stock</option>
+          <option value="BLOCKED">Blocked for Issue</option>
+          <option value="INACTIVE">Inactive</option>
+        </select>
+
+        <label class="stock-only-toggle">
+          <input type="checkbox" [ngModel]="inStockOnly()" (ngModelChange)="inStockOnly.set($event)" />
+          In Stock Only
+        </label>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="im-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Item Code</th>
+            <th>Item Name</th>
+            <th>Category / Sub-Category</th>
+            <th>Unit</th>
+            <th class="num">Quantity</th>
+            <th class="num">Min Stock</th>
+            <th class="num">Cost Price (₹)</th>
+            <th class="num">Last Purchase (₹)</th>
+            <th>Status</th>
+            <th class="actions-col">Action</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let item of paginatedItems()">
+            <td>
+              <span class="code-pill">{{ item.ITEM_CODE }}</span>
+            </td>
+            <td>
+              <div class="item-main">{{ item.ITEM_NAME }}</div>
+              <div class="item-sub" *ngIf="item.VENDOR_ID || item.BARCODE_QR_VALUE">
+                <span *ngIf="item.VENDOR_ID">{{ getVendorName(item.VENDOR_ID) }}</span>
+                <span *ngIf="item.VENDOR_ID && item.BARCODE_QR_VALUE"> · </span>
+                <span *ngIf="item.BARCODE_QR_VALUE">QR: {{ item.BARCODE_QR_VALUE }}</span>
+              </div>
+            </td>
+            <td>
+              <div class="cat-main">{{ getCategoryName(item.CATEGORY_ID) }}</div>
+              <div class="cat-sub">{{ getSubCategoryName(item.SUB_CATEGORY_ID) }}</div>
+            </td>
+            <td>{{ getUnitName(item.UNIT_ID) }}</td>
+            <td class="num">
+              <span class="qty-val" [class.low]="item.QUANTITY <= item.MIN_STOCK_LEVEL">
+                {{ item.QUANTITY }}
+              </span>
+            </td>
+            <td class="num">{{ item.MIN_STOCK_LEVEL }}</td>
+            <td class="num">
+              {{ item.COST_PRICE !== null ? ('₹ ' + (item.COST_PRICE | number:'1.2-2')) : '—' }}
+            </td>
+            <td class="num">
+              {{ item.LAST_PURCHASE_PRICE !== null ? ('₹ ' + (item.LAST_PURCHASE_PRICE | number:'1.2-2')) : '—' }}
+            </td>
+            <td>
+              <span
+                class="status-pill"
+                [class.active]="item.IS_ACTIVE === 1 && item.BLOCK_FOR_ISSUE === 'N' && item.QUANTITY > item.MIN_STOCK_LEVEL"
+                [class.low-stock]="item.IS_ACTIVE === 1 && item.BLOCK_FOR_ISSUE === 'N' && item.QUANTITY > 0 && item.QUANTITY <= item.MIN_STOCK_LEVEL"
+                [class.out-of-stock]="item.IS_ACTIVE === 1 && item.BLOCK_FOR_ISSUE === 'N' && item.QUANTITY <= 0"
+                [class.blocked]="item.BLOCK_FOR_ISSUE === 'Y'"
+                [class.inactive]="item.IS_ACTIVE === 0 && item.BLOCK_FOR_ISSUE === 'N'"
+              >
+                {{
+                  item.BLOCK_FOR_ISSUE === 'Y'
+                    ? 'Blocked'
+                    : item.IS_ACTIVE !== 1
+                    ? 'Inactive'
+                    : item.QUANTITY <= 0
+                    ? 'Out of Stock'
+                    : item.QUANTITY <= item.MIN_STOCK_LEVEL
+                    ? 'Low Stock'
+                    : 'Active'
+                }}
+              </span>
+            </td>
+            <td class="actions-col">
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="icon-btn view"
+                  title="View Details &amp; QR"
+                  (click)="openViewModal(item)"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <rect x="4" y="4" width="6" height="6" rx="1" />
+                    <rect x="14" y="4" width="6" height="6" rx="1" />
+                    <rect x="4" y="14" width="6" height="6" rx="1" />
+                    <path d="M14 14h2v2h-2zm4 0h2v6h-6v-2h4v-4z" />
+                  </svg>
+                </button>
+
+                <button
+                  *ngIf="canManageCatalog()"
+                  type="button"
+                  class="icon-btn edit"
+                  title="Edit Item"
+                  (click)="openEditModal(item)"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                  </svg>
+                </button>
+
+                <button
+                  *ngIf="canBlockItems()"
+                  type="button"
+                  class="icon-btn block"
+                  [class.is-blocked]="item.BLOCK_FOR_ISSUE === 'Y'"
+                  [title]="item.BLOCK_FOR_ISSUE === 'Y' ? 'Unblock for Issue' : 'Block for Issue'"
+                  (click)="requestBlockToggle(item)"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M5.7 5.7l12.6 12.6" />
+                  </svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+
+          <tr *ngIf="loading()">
+            <td colspan="10" class="empty-state">
+              Loading catalog from server...
+            </td>
+          </tr>
+
+          <tr *ngIf="!loading() && paginatedItems().length === 0">
+            <td colspan="10" class="empty-state">
+              No items match the current search or filter criteria.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination -->
+    <div class="im-pagination">
+      <span class="page-summary">
+        Showing {{ showingStart() }} to {{ showingEnd() }} of {{ filteredItems().length }} items
+      </span>
+
+      <div class="page-controls">
+        <button
+          type="button"
+          class="page-btn"
+          [disabled]="currentPage() === 1"
+          (click)="goToPage(currentPage() - 1)"
+        >
+          &lsaquo;
+        </button>
+
+        <button
+          *ngFor="let p of pageNumbers()"
+          type="button"
+          class="page-btn"
+          [class.active]="p === currentPage()"
+          (click)="goToPage(p)"
+        >
+          {{ p }}
+        </button>
+
+        <button
+          type="button"
+          class="page-btn"
+          [disabled]="currentPage() === totalPages()"
+          (click)="goToPage(currentPage() + 1)"
+        >
+          &rsaquo;
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Add / Edit Item Modal -->
+<div class="modal-backdrop" *ngIf="isFormOpen()" (click)="closeFormModal()">
+  <div class="modal-dialog" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h2>{{ isEditMode() ? 'Edit Item (' + formModel.ITEM_CODE + ')' : 'Add New Item' }}</h2>
+      <button type="button" class="close-btn" (click)="closeFormModal()">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="form-error" *ngIf="formError()">
+        <span>{{ formError() }}</span>
+        <button
+          type="button"
+          class="btn-link"
+          *ngIf="concurrentConflict()"
+          (click)="refreshEditingItem()"
+          style="margin-left: 8px;"
+        >
+          Refresh Item
+        </button>
+      </div>
+
+      <div class="form-grid">
+        <div class="form-field">
+          <label>Item Code (Auto-generated)</label>
+          <input type="text" [(ngModel)]="formModel.ITEM_CODE" readonly class="readonly" />
+        </div>
+
+        <div class="form-field">
+          <label>Item Name <span class="req">*</span></label>
+          <input type="text" [(ngModel)]="formModel.ITEM_NAME" maxlength="150" placeholder="e.g. Paper A4 Ream" />
+        </div>
+
+        <div class="form-field">
+          <label>Category <span class="req">*</span></label>
+          <select [(ngModel)]="formModel.CATEGORY_ID" (ngModelChange)="onFormCategoryChange()">
+            <option [ngValue]="null">— Select Category —</option>
+            <option *ngFor="let cat of categories()" [ngValue]="cat.CATEGORY_ID">{{ cat.CATEGORY_NAME }}</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label>Sub-Category</label>
+          <select [(ngModel)]="formModel.SUB_CATEGORY_ID">
+            <option [ngValue]="null">— None —</option>
+            <option *ngFor="let sub of formSubCategories" [ngValue]="sub.ID">{{ sub.NAME }}</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label>Unit <span class="req">*</span></label>
+          <select [(ngModel)]="formModel.UNIT_ID">
+            <option *ngFor="let u of units()" [ngValue]="u.UNIT_ID">{{ u.UNIT_NAME }}</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label>Vendor ID</label>
+          <input type="text" [(ngModel)]="formModel.VENDOR_ID" maxlength="50" placeholder="Optional vendor code" />
+        </div>
+
+        <div class="form-field">
+          <label>Barcode / QR Value</label>
+          <input type="text" [(ngModel)]="formModel.BARCODE_QR_VALUE" maxlength="100" placeholder="Optional barcode" />
+        </div>
+
+        <div class="form-field">
+          <label>Min Stock Level</label>
+          <input type="number" [(ngModel)]="formModel.MIN_STOCK_LEVEL" min="0" step="0.01" />
+        </div>
+
+        <div class="form-field">
+          <label>Standard Cost Price (₹)</label>
+          <input type="number" [(ngModel)]="formModel.COST_PRICE" min="0" step="0.01" placeholder="0.00" />
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" (click)="closeFormModal()">Cancel</button>
+      <button type="button" class="btn-primary" [disabled]="saving()" (click)="saveItem()">
+        {{ saving() ? 'Saving...' : isEditMode() ? 'Update Item' : 'Save Item' }}
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- View Item & QR Modal -->
+<div class="modal-backdrop" *ngIf="viewingItem() as item" (click)="closeViewModal()">
+  <div class="modal-dialog modal-sm" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h2>{{ item.ITEM_CODE }} · {{ item.ITEM_NAME }}</h2>
+      <button type="button" class="close-btn" (click)="closeViewModal()">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="qr-box">
+        <svg viewBox="0 0 64 64" class="qr-preview" aria-label="Item QR Preview">
+          <rect x="4" y="4" width="20" height="20" fill="none" stroke="#0f172a" stroke-width="4" />
+          <rect x="10" y="10" width="8" height="8" fill="#0f172a" />
+          <rect x="40" y="4" width="20" height="20" fill="none" stroke="#0f172a" stroke-width="4" />
+          <rect x="46" y="10" width="8" height="8" fill="#0f172a" />
+          <rect x="4" y="40" width="20" height="20" fill="none" stroke="#0f172a" stroke-width="4" />
+          <rect x="10" y="46" width="8" height="8" fill="#0f172a" />
+          <path d="M30 8h4v8h-4zm0 14h8v4h-8zm8 8h10v4H38zm-10 4h6v6h-6zm14 8h16v4H42zm-12 8h8v8h-8zm16 4h10v4H46z" fill="#0f172a" />
+        </svg>
+        <div>
+          <strong>Item QR: {{ item.ITEM_CODE }}</strong>
+          <p>External Barcode: {{ item.BARCODE_QR_VALUE || 'Not mapped' }}</p>
+        </div>
+      </div>
+
+      <dl class="detail-grid">
+        <div><dt>Category</dt><dd>{{ getCategoryName(item.CATEGORY_ID) }} / {{ getSubCategoryName(item.SUB_CATEGORY_ID) }}</dd></div>
+        <div><dt>Unit</dt><dd>{{ getUnitName(item.UNIT_ID) }}</dd></div>
+        <div><dt>Default Vendor</dt><dd>{{ getVendorName(item.VENDOR_ID) }}</dd></div>
+        <div><dt>Quantity</dt><dd>{{ item.QUANTITY }} {{ getUnitName(item.UNIT_ID) }}</dd></div>
+        <div><dt>Min Stock Level</dt><dd>{{ item.MIN_STOCK_LEVEL }}</dd></div>
+        <div><dt>Cost Price</dt><dd>{{ item.COST_PRICE !== null ? ('₹ ' + (item.COST_PRICE | number:'1.2-2')) : '—' }}</dd></div>
+        <div><dt>Last Purchase Price</dt><dd>{{ item.LAST_PURCHASE_PRICE !== null ? ('₹ ' + (item.LAST_PURCHASE_PRICE | number:'1.2-2')) : '—' }}</dd></div>
+        <div><dt>Block for Issue</dt><dd>{{ item.BLOCK_FOR_ISSUE === 'Y' ? 'Yes (Blocked)' : 'No (Allowed)' }}</dd></div>
+        <div><dt>Active</dt><dd>{{ item.IS_ACTIVE === 1 ? 'Active' : 'Inactive' }}</dd></div>
+        <div><dt>Created At</dt><dd>{{ item.CREATED_AT | date:'dd-MM-yyyy HH:mm' }}</dd></div>
+        <div><dt>Updated At</dt><dd>{{ item.UPDATED_AT | date:'dd-MM-yyyy HH:mm' }}</dd></div>
+        <div><dt>Version</dt><dd>{{ item.VERSION }}</dd></div>
+      </dl>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" (click)="closeViewModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<app-confirm-action
+  [open]="!!pendingBlockItem()"
+  [title]="pendingBlockItem()?.BLOCK_FOR_ISSUE === 'Y' ? 'Unblock Item for Issue?' : 'Block Item for Issue?'"
+  [message]="
+    pendingBlockItem()?.BLOCK_FOR_ISSUE === 'Y'
+      ? 'Allow issuing ' + pendingBlockItem()?.ITEM_NAME + ' (' + pendingBlockItem()?.ITEM_CODE + ') from store?'
+      : 'Prevent ' + pendingBlockItem()?.ITEM_NAME + ' (' + pendingBlockItem()?.ITEM_CODE + ') from being issued in Stock OUT?'
+  "
+  [confirmLabel]="pendingBlockItem()?.BLOCK_FOR_ISSUE === 'Y' ? 'Unblock' : 'Block Item'"
+  [tone]="pendingBlockItem()?.BLOCK_FOR_ISSUE === 'Y' ? 'warning' : 'danger'"
+  (confirmed)="confirmBlockToggle()"
+  (cancelled)="pendingBlockItem.set(null)"
+></app-confirm-action>
+
+<!-- Add Category / Sub-Category Modal -->
+<div class="modal-backdrop" *ngIf="isCategoryModalOpen()" (click)="closeCategoryModal()">
+  <div class="modal-dialog modal-sm" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h2>Manage Categories</h2>
+      <button type="button" class="close-btn" (click)="closeCategoryModal()">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div style="display: flex; gap: 8px; margin-bottom: 14px;">
+        <button
+          type="button"
+          [class]="categoryMode() === 'category' ? 'btn-primary' : 'btn-secondary'"
+          (click)="categoryMode.set('category')"
+        >
+          New Category
+        </button>
+        <button
+          type="button"
+          [class]="categoryMode() === 'subCategory' ? 'btn-primary' : 'btn-secondary'"
+          (click)="categoryMode.set('subCategory')"
+        >
+          New Sub-Category
+        </button>
+      </div>
+
+      <div class="form-error" *ngIf="categoryError()">{{ categoryError() }}</div>
+
+      <div class="form-field" *ngIf="categoryMode() === 'category'">
+        <label>Category Name <span class="req">*</span></label>
+        <input
+          type="text"
+          [ngModel]="newCategoryName()"
+          (ngModelChange)="newCategoryName.set($event)"
+          maxlength="100"
+          placeholder="e.g. Pantry items"
+        />
+      </div>
+
+      <ng-container *ngIf="categoryMode() === 'subCategory'">
+        <div class="form-field" style="margin-bottom: 12px;">
+          <label>Parent Category <span class="req">*</span></label>
+          <select [ngModel]="newSubCategoryParentId()" (ngModelChange)="newSubCategoryParentId.set($event)">
+            <option [ngValue]="null">— Select Category —</option>
+            <option *ngFor="let cat of categories()" [ngValue]="cat.CATEGORY_ID">{{ cat.CATEGORY_NAME }}</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label>Sub-Category Name <span class="req">*</span></label>
+          <input
+            type="text"
+            [ngModel]="newSubCategoryName()"
+            (ngModelChange)="newSubCategoryName.set($event)"
+            maxlength="100"
+            placeholder="e.g. Beverages"
+          />
+        </div>
+      </ng-container>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" (click)="closeCategoryModal()">Cancel</button>
+      <button type="button" class="btn-primary" [disabled]="savingCategory()" (click)="saveCategoryOrSub()">
+        {{ savingCategory() ? 'Saving...' : 'Save' }}
+      </button>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,53 @@
+<div class="pip-stage" #pipRoot aria-hidden="true">
+  <div class="pip" #pipBody>
+    <div class="ear ear-left">
+      <i class="ear-slot"></i>
+      <b class="ear-light" #earL></b>
+    </div>
+    <div class="ear ear-right">
+      <i class="ear-slot"></i>
+      <b class="ear-light" #earR></b>
+    </div>
+
+    <div class="antenna" #antenna>
+      <div class="stem"></div>
+      <div class="halo" #halo></div>
+      <div class="ball"></div>
+      <div class="glow" #glow></div>
+    </div>
+
+    <div class="head">
+      <div class="spec"></div>
+      <div class="bezel"></div>
+      <div class="screen">
+        <canvas
+          class="led-glow"
+          #ledGlowCanvas
+          [attr.width]="screenW"
+          [attr.height]="screenH"
+        ></canvas>
+        <canvas
+          class="led"
+          #ledCanvas
+          [attr.width]="screenW"
+          [attr.height]="screenH"
+        ></canvas>
+        <div class="glass"></div>
+        <div class="arc"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hand" #handL>
+    <div class="palm"></div>
+    <div class="finger" style="left: 16px"></div>
+    <div class="finger" style="left: 24px"></div>
+    <div class="finger" style="left: 32px"></div>
+  </div>
+  <div class="hand" #handR>
+    <div class="palm"></div>
+    <div class="finger" style="left: 16px"></div>
+    <div class="finger" style="left: 24px"></div>
+    <div class="finger" style="left: 32px"></div>
+  </div>
+</div>

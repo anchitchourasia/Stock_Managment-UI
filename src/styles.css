@@ -1,0 +1,566 @@
+/* Shared Export Excel button & tactile Paper Widget consistency across all module pages */
+.btn-excel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  background: #f0fdf4;
+  color: #15803d;
+  padding: 9px 15px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.1s ease;
+}
+
+.btn-excel:hover:not(:disabled) {
+  background: #dcfce7;
+}
+
+.btn-excel:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.si-header-actions,
+.so-header-actions,
+.al-header-actions,
+.mr-header-actions,
+.mret-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-head-wrap {
+  flex-wrap: wrap;
+}
+
+/* Tactile button press feedback (buttons five ways) */
+button {
+  transition: transform 0.1s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Unified Paper Card elevation & tabular numerals across module pages */
+.im-card,
+.si-card,
+.so-card,
+.mr-card,
+.mret-card,
+.al-card {
+  background: #fcfcfa !important;
+  border: 1px solid rgba(20, 20, 22, 0.06) !important;
+  border-radius: 22px !important;
+  box-shadow: inset 0 1px 0 #fff, 0 20px 36px -26px rgba(20, 24, 34, 0.28), 0 2px 4px rgba(20, 24, 34, 0.03) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Flexible dashboard scroll containers, count badges & urgent status */
+.table-scroll {
+  max-height: 320px;
+  overflow-y: auto;
+  border-radius: 10px;
+}
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #334155;
+}
+.count-badge.alert {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.status.critical {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.panel * {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+.panel ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.panel ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+/* Light-mode Spotlight Glow Card ([appSpotlightCard]) */
+[data-glow] {
+  position: relative;
+  --border-size: 2px;
+  --spotlight-size: 210px;
+  --hue: calc(var(--base, 220) + (var(--xp, 0) * var(--spread, 180)));
+  background-image: radial-gradient(
+    var(--spotlight-size) var(--spotlight-size) at
+    calc(var(--x, -999) * 1px)
+    calc(var(--y, -999) * 1px),
+    hsl(var(--hue, 220) 90% 62% / 0.1),
+    transparent 72%
+  );
+  background-attachment: fixed;
+}
+[data-glow]::before {
+  pointer-events: none;
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: var(--border-size) solid transparent;
+  border-radius: inherit;
+  background-attachment: fixed;
+  background-size: calc(100% + (2 * var(--border-size))) calc(100% + (2 * var(--border-size)));
+  background-repeat: no-repeat;
+  background-position: 50% 50%;
+  background-image: radial-gradient(
+    calc(var(--spotlight-size) * 0.8) calc(var(--spotlight-size) * 0.8) at
+    calc(var(--x, -999) * 1px)
+    calc(var(--y, -999) * 1px),
+    hsl(var(--hue, 220) 92% 56% / 0.75),
+    transparent 100%
+  );
+  -webkit-mask: linear-gradient(transparent, transparent), linear-gradient(white, white);
+  -webkit-mask-clip: padding-box, border-box;
+  -webkit-mask-composite: source-in;
+  mask: linear-gradient(transparent, transparent), linear-gradient(white, white);
+  mask-clip: padding-box, border-box;
+  mask-composite: intersect;
+}
+
+/* ==========================================================================
+   Global Night / Dark Mode (toggled via Aquarium Toggle -> html[data-theme="dark"])
+   ========================================================================== */
+:root[data-theme="dark"],
+:root[data-theme="dark"] body {
+  background: #090c14;
+  color: #e2e8f0;
+}
+
+:root[data-theme="dark"] app-dashboard .dashboard {
+  background:
+    radial-gradient(900px 420px at 72% 0%, rgba(37, 99, 235, 0.14), transparent 60%),
+    radial-gradient(680px 360px at 22% 18%, rgba(124, 58, 237, 0.1), transparent 58%),
+    #090c14;
+  color: #e2e8f0;
+}
+:root[data-theme="dark"] app-dashboard .topbar {
+  background: rgba(15, 20, 32, 0.86);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.65);
+}
+:root[data-theme="dark"] app-dashboard .sidebar-toggle,
+:root[data-theme="dark"] app-dashboard .notification,
+:root[data-theme="dark"] app-dashboard .profile,
+:root[data-theme="dark"] app-dashboard .search-box {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+}
+:root[data-theme="dark"] app-dashboard .search-box input {
+  color: #f1f5f9;
+}
+:root[data-theme="dark"] app-dashboard .profile-name {
+  color: #f1f5f9;
+}
+:root[data-theme="dark"] app-dashboard .chevron,
+:root[data-theme="dark"] app-dashboard .search-icon {
+  color: #94a3b8;
+}
+
+:root[data-theme="dark"] app-dashboard .page-heading h1 {
+  color: #f8fafc;
+}
+:root[data-theme="dark"] app-dashboard .stat-card {
+  background-color: rgba(17, 23, 36, 0.9);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 22px 40px -22px rgba(0, 0, 0, 0.85);
+}
+:root[data-theme="dark"] app-dashboard .stat-title {
+  color: #94a3b8;
+}
+:root[data-theme="dark"] app-dashboard .stat-value {
+  color: #f8fafc;
+}
+
+:root[data-theme="dark"] app-dashboard .panel {
+  background: rgba(17, 23, 36, 0.88);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 22px 40px -24px rgba(0, 0, 0, 0.8);
+}
+:root[data-theme="dark"] app-dashboard .panel-header h3,
+:root[data-theme="dark"] app-dashboard .donut-center strong,
+:root[data-theme="dark"] app-dashboard .legend-item strong,
+:root[data-theme="dark"] app-dashboard .activity-item strong {
+  color: #f8fafc;
+}
+:root[data-theme="dark"] app-dashboard .panel-header a {
+  color: #60a5fa;
+}
+:root[data-theme="dark"] app-dashboard .legend-name,
+:root[data-theme="dark"] app-dashboard .item-name,
+:root[data-theme="dark"] app-dashboard .item-qty,
+:root[data-theme="dark"] app-dashboard .activity-item p {
+  color: #cbd5e1;
+}
+:root[data-theme="dark"] app-dashboard .donut-center span,
+:root[data-theme="dark"] app-dashboard .rank,
+:root[data-theme="dark"] app-dashboard .activity-item small {
+  color: #94a3b8;
+}
+:root[data-theme="dark"] app-dashboard .used-item {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+:root[data-theme="dark"] app-dashboard .stock-alert {
+  background: rgba(225, 29, 72, 0.14);
+  border-color: rgba(244, 63, 94, 0.28);
+}
+:root[data-theme="dark"] app-dashboard .stock-info strong {
+  color: #fecdd3;
+}
+:root[data-theme="dark"] app-dashboard .stock-info span {
+  color: #fda4af;
+}
+:root[data-theme="dark"] .count-badge {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+}
+:root[data-theme="dark"] .count-badge.alert {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+
+/* All Module Pages inside .main-content */
+:root[data-theme="dark"] .im-card,
+:root[data-theme="dark"] .si-card,
+:root[data-theme="dark"] .so-card,
+:root[data-theme="dark"] .mr-card,
+:root[data-theme="dark"] .mret-card,
+:root[data-theme="dark"] .al-card,
+:root[data-theme="dark"] .rp-card,
+:root[data-theme="dark"] .modal-card,
+:root[data-theme="dark"] .dialog-card,
+:root[data-theme="dark"] .modal-box {
+  background: #111724 !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  color: #e2e8f0 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 22px 40px -24px rgba(0, 0, 0, 0.85) !important;
+}
+:root[data-theme="dark"] .main-content :is(h1, h2, h3, h4) {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] .main-content :is(label, .form-field label, .field-label) {
+  color: #cbd5e1 !important;
+}
+:root[data-theme="dark"] .main-content :is(p, .subtitle, .page-sub, .desc, .hint, .empty-state) {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content :is(input, select, textarea) {
+  background: #0b101b !important;
+  color: #f1f5f9 !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
+}
+:root[data-theme="dark"] .main-content :is(input, textarea)::placeholder {
+  color: #64748b !important;
+}
+:root[data-theme="dark"] .main-content :is(.search-box, .im-search) {
+  background: #0b101b !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
+  color: #f1f5f9 !important;
+}
+:root[data-theme="dark"] .main-content :is(.search-box, .im-search) input {
+  background: transparent !important;
+  border: 0 !important;
+  color: #f1f5f9 !important;
+}
+:root[data-theme="dark"] .main-content table th {
+  background: #161e2e !important;
+  color: #94a3b8 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="dark"] .main-content table td {
+  color: #e2e8f0 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.07) !important;
+}
+:root[data-theme="dark"] .main-content table td *:not(.code-pill):not(.batch-pill):not(.qr-code):not(.table-code):not(.status):not(.status-pill):not(.badge):not(.low):not(.qty-low):not(button):not(a):not(svg):not(path):not([class*="-pill"]) {
+  color: inherit !important;
+}
+:root[data-theme="dark"] .main-content table td :is(.batch-pill, .code-pill, .id-pill) {
+  background: rgba(59, 130, 246, 0.18) !important;
+  color: #93c5fd !important;
+  border-color: rgba(96, 165, 250, 0.3) !important;
+}
+:root[data-theme="dark"] .main-content table td :is(.qr-code, .table-code) {
+  background: rgba(148, 163, 184, 0.14) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+}
+:root[data-theme="dark"] .main-content table tr.selected-row,
+:root[data-theme="dark"] .main-content table tbody tr:hover {
+  background: rgba(59, 130, 246, 0.12) !important;
+}
+:root[data-theme="dark"] .main-content .stepper-card {
+  background: #111724 !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  color: #e2e8f0 !important;
+}
+:root[data-theme="dark"] .main-content .stepper-card :is(span, .step-label) {
+  color: #cbd5e1 !important;
+}
+:root[data-theme="dark"] .main-content :is(.req-selector-item, .ret-selector-item) {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  color: #e2e8f0 !important;
+}
+:root[data-theme="dark"] .main-content :is(.req-selector-item, .ret-selector-item).active {
+  background: rgba(59, 130, 246, 0.14) !important;
+  border-color: rgba(96, 165, 250, 0.55) !important;
+}
+:root[data-theme="dark"] .main-content :is(.req-selector-item, .ret-selector-item) strong {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] .main-content :is(.req-selector-item, .ret-selector-item) small {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content :is(.req-selector-item, .ret-selector-item) .id-pill {
+  background: rgba(59, 130, 246, 0.18) !important;
+  color: #93c5fd !important;
+}
+:root[data-theme="dark"] .main-content .detail-meta {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="dark"] .main-content .detail-meta span,
+:root[data-theme="dark"] .main-content .inspect-meta span {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content .detail-meta strong,
+:root[data-theme="dark"] .main-content .inspect-meta strong {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] .main-content .inspect-meta {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="dark"] .main-content .count-pill {
+  background: rgba(59, 130, 246, 0.18) !important;
+  color: #93c5fd !important;
+}
+:root[data-theme="dark"] .main-content .inspect-filters {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="dark"] .main-content .empty-selector {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content .hist-body {
+  color: #cbd5e1 !important;
+}
+:root[data-theme="dark"] .main-content .hist-body strong {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] .main-content .hist-body small {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content .history-list {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="dark"] .main-content .hist-line {
+  background: rgba(148, 163, 184, 0.25) !important;
+}
+:root[data-theme="dark"] .main-content .hist-card {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+}
+:root[data-theme="dark"] .main-content .hist-card.pending-card {
+  background: transparent !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
+}
+:root[data-theme="dark"] .main-content .hist-actor {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] .main-content .hist-time,
+:root[data-theme="dark"] .main-content .hist-next-label {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content .hist-remark {
+  background: rgba(15, 23, 42, 0.65) !important;
+  border-left-color: rgba(96, 165, 250, 0.5) !important;
+  color: #cbd5e1 !important;
+}
+:root[data-theme="dark"] .main-content .route-tracker {
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.75) 0%, rgba(30, 58, 138, 0.28) 100%) !important;
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="dark"] .main-content .route-tracker.completed {
+  background: linear-gradient(135deg, rgba(20, 83, 45, 0.28) 0%, rgba(15, 23, 42, 0.75) 100%) !important;
+}
+:root[data-theme="dark"] .main-content .route-tracker.halted {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.3) 0%, rgba(15, 23, 42, 0.75) 100%) !important;
+}
+:root[data-theme="dark"] .main-content .route-status {
+  color: #93c5fd !important;
+}
+:root[data-theme="dark"] .main-content .route-tracker.completed .route-status {
+  color: #86efac !important;
+}
+:root[data-theme="dark"] .main-content .route-tracker.halted .route-status {
+  color: #fca5a5 !important;
+}
+:root[data-theme="dark"] .main-content .route-rail {
+  background: rgba(148, 163, 184, 0.22) !important;
+}
+:root[data-theme="dark"] .main-content .station-node {
+  background: #0f172a !important;
+  border-color: #475569 !important;
+}
+:root[data-theme="dark"] .main-content .station-label {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content .route-station.done .station-label {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] .main-content table td .qr-code {
+  background: rgba(148, 163, 184, 0.14) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+}
+:root[data-theme="dark"] .main-content table td :is(strong, b, .item-main, .cat-main, .item-name, .qty-val, .qty-ok, .name, .title, .value):not(.code-pill):not(.status):not(.status-pill):not(.badge):not(.low):not(.qty-low) {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] .main-content table td :is(small, .item-sub, .cat-sub, .sub, .muted, .meta, .vendor):not(.code-pill):not(.status):not(.status-pill):not(.badge) {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content :is( .btn-ghost, .page-btn, .file-btn, .tab-btn:not(.active)) {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+}
+:root[data-theme="dark"] .main-content .btn-excel {
+  background: rgba(22, 163, 74, 0.18) !important;
+  color: #86efac !important;
+  border-color: rgba(74, 222, 128, 0.32) !important;
+}
+:root[data-theme="dark"] .main-content :is(.total-cell, .summary-val, .kpi-val, .stat-num) {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] :is(.modal, .modal-box, .modal-card, .modal-dialog, .dialog, .dialog-card, .drawer) {
+  background: #111724 !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+:root[data-theme="dark"] :is(.modal, .modal-box, .modal-card, .modal-dialog, .dialog, .dialog-card) :is(h1, h2, h3, h4, strong) {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] :is(.modal, .modal-box, .modal-card, .modal-dialog, .dialog, .dialog-card) :is(label, p, dt) {
+  color: #cbd5e1 !important;
+}
+:root[data-theme="dark"] :is(.modal, .modal-box, .modal-card, .modal-dialog, .dialog, .dialog-card) dd {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] :is(.modal, .modal-box, .modal-card, .modal-dialog, .dialog, .dialog-card) .btn-secondary {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+}
+:root[data-theme="dark"] :is(.modal, .modal-box, .modal-card, .modal-dialog, .dialog, .dialog-card) .close-btn {
+  color: #cbd5e1 !important;
+}
+:root[data-theme="dark"] :is(.modal, .modal-box, .modal-card, .modal-dialog, .dialog, .dialog-card) :is(.form-footer, .status-actions, .approval-box) {
+  background: #0d1320 !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+:root[data-theme="dark"] :is(.modal-dialog, .modal-card) .qr-box {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+:root[data-theme="dark"] :is(.modal-dialog, .modal-card) .qr-preview {
+  background: #ffffff !important;
+  border-radius: 8px;
+  padding: 4px;
+}
+:root[data-theme="dark"] :is(.modal-dialog, .modal-card) .meta-summary {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  color: #e2e8f0 !important;
+}
+:root[data-theme="dark"] :is(.modal-dialog, .modal-card) .meta-summary span {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content .preset-pills {
+  background: #0b101b !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+}
+:root[data-theme="dark"] .main-content .preset-pills button {
+  color: #94a3b8 !important;
+}
+:root[data-theme="dark"] .main-content .preset-pills button.active {
+  background: rgba(59, 130, 246, 0.22) !important;
+  color: #93c5fd !important;
+}
+:root[data-theme="dark"] .main-content .bar-meta strong {
+  color: #f8fafc !important;
+}
+:root[data-theme="dark"] .main-content .bar-meta span {
+  color: #cbd5e1 !important;
+}
+.brand-icon .brand-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+  padding: 3px;
+  background: #ffffff;
+  display: block;
+}
+
+:root[data-theme="dark"] .main-content .bar-track {
+  background: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Login Page Dark Mode */
+:root[data-theme="dark"] app-login .auth-stage {
+  background: #090c14;
+  color: #e2e8f0;
+}
+:root[data-theme="dark"] app-login .hero-copy h1,
+:root[data-theme="dark"] app-login .hero-serif,
+:root[data-theme="dark"] app-login .hero-sans,
+:root[data-theme="dark"] app-login .brand-name {
+  color: #f8fafc;
+}
+:root[data-theme="dark"] app-login .hero-lead,
+:root[data-theme="dark"] app-login .hero-eyebrow {
+  color: #94a3b8;
+}
+:root[data-theme="dark"] app-login .glass-pill,
+:root[data-theme="dark"] app-login .highlight-pill {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+}
+:root[data-theme="dark"] app-login .paper-card,
+:root[data-theme="dark"] app-login .login-card {
+  background: #111724;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+}
+:root[data-theme="dark"] app-login input {
+  background: #0b101b;
+  color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.28);
+}

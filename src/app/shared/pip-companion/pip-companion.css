@@ -1,0 +1,226 @@
+:host {
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+
+.pip-stage {
+  position: relative;
+  width: 200px;
+  height: 150px;
+  margin: 0 auto;
+}
+
+.pip {
+  position: absolute;
+  left: 0;
+  top: 12px;
+  width: 200px;
+  height: 172px;
+  transform-origin: 100px 172px;
+}
+
+.antenna {
+  position: absolute;
+  left: 96px;
+  top: -30px;
+  width: 8px;
+  height: 36px;
+  transform-origin: 4px 36px;
+}
+
+.stem {
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  width: 4px;
+  height: 32px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c9c5bc, #e4e1da 50%, #bdb8ae);
+}
+
+.ball {
+  position: absolute;
+  left: -7px;
+  top: -10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #fff 0 18%, #eeebe5 46%, #c8c3b9 100%);
+}
+
+.glow {
+  position: absolute;
+  left: -7px;
+  top: -10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 32%, #f2fff9 0 16%, #8ff0c2 52%, #3fbf86 100%);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.halo {
+  position: absolute;
+  left: -23px;
+  top: -26px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(143, 240, 194, 0.55), rgba(143, 240, 194, 0) 70%);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.ear {
+  position: absolute;
+  top: 52px;
+  width: 22px;
+  height: 58px;
+  border-radius: 11px;
+  background: linear-gradient(90deg, #cfcbc2 0%, #ebe8e2 55%, #f6f4f0 100%);
+}
+
+.ear-left {
+  left: -12px;
+}
+
+.ear-right {
+  right: -12px;
+  transform: scaleX(-1);
+}
+
+.ear-slot {
+  position: absolute;
+  left: 6px;
+  top: 23px;
+  width: 6px;
+  height: 12px;
+  border-radius: 3px;
+  background: #bfbab0;
+}
+
+.ear-light {
+  position: absolute;
+  left: 6px;
+  top: 23px;
+  width: 6px;
+  height: 12px;
+  border-radius: 3px;
+  background: #8ff0c2;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.head {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 200px;
+  height: 172px;
+  border-radius: 74px;
+  background: radial-gradient(140% 120% at 30% 16%, #ffffff 0%, #f4f2ee 36%, #e2dfd8 78%, #d3cfc6 100%);
+  box-shadow:
+    0 18px 36px -14px rgba(15, 23, 42, 0.24),
+    inset -12px -16px 28px rgba(70, 60, 40, 0.12),
+    inset 10px 12px 20px rgba(255, 255, 255, 0.95),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.04);
+}
+
+.spec {
+  position: absolute;
+  left: 30px;
+  top: 10px;
+  width: 84px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 70%);
+  filter: blur(2px);
+}
+
+.bezel {
+  position: absolute;
+  left: 14px;
+  top: 16px;
+  width: 172px;
+  height: 132px;
+  border-radius: 56px;
+  background: linear-gradient(160deg, #2a2b2e, #111214 60%, #1c1d20);
+}
+
+.screen {
+  position: absolute;
+  left: 18px;
+  top: 20px;
+  width: 164px;
+  height: 124px;
+  border-radius: 52px;
+  background: radial-gradient(120% 120% at 50% 40%, #121316 0%, #0a0a0b 70%);
+  overflow: hidden;
+}
+
+.led,
+.led-glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 164px;
+  height: 124px;
+}
+
+.led-glow {
+  filter: blur(4px);
+  opacity: 0.75;
+}
+
+.glass {
+  position: absolute;
+  inset: 0;
+  border-radius: 52px;
+  background:
+    radial-gradient(120% 80% at 30% -10%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(0deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 30%);
+}
+
+.arc {
+  position: absolute;
+  left: 22px;
+  top: 8px;
+  width: 96px;
+  height: 30px;
+  border-radius: 50%;
+  border-top: 2px solid rgba(255, 255, 255, 0.18);
+  transform: rotate(-8deg);
+}
+
+.hand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 48px;
+  height: 32px;
+  z-index: 8;
+  transition: transform 0.35s cubic-bezier(0.3, 1.2, 0.4, 1);
+  transform: translate(8px, 128px);
+}
+
+.palm {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background: radial-gradient(130% 130% at 30% 18%, #ffffff 0%, #f0eee9 45%, #d8d4cb 100%);
+  box-shadow:
+    0 6px 12px rgba(15, 23, 42, 0.14),
+    inset -3px -5px 9px rgba(70, 60, 40, 0.13),
+    inset 3px 3px 6px rgba(255, 255, 255, 0.9);
+}
+
+.finger {
+  position: absolute;
+  top: 4px;
+  width: 1.5px;
+  height: 10px;
+  border-radius: 1px;
+  background: rgba(0, 0, 0, 0.1);
+}

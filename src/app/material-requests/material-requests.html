@@ -1,0 +1,529 @@
+<section class="material-requests">
+  <!-- Header -->
+  <div class="mr-header">
+    <div>
+      <h1>Material Requests &amp; Approvals</h1>
+      <p class="mr-subtitle">
+        {{
+          activeView() === 'new'
+            ? 'Create a new department material requisition'
+            : activeView() === 'approvals'
+            ? 'Review pending requests, adjust approved quantities & view approval history'
+            : 'All submitted department material requests'
+        }}
+      </p>
+    </div>
+
+    <div class="mr-header-actions">
+      <button
+        *ngIf="activeView() !== 'new'"
+        type="button"
+        class="btn-primary"
+        (click)="goToView('new')"
+      >
+        + New Request
+      </button>
+      <button
+        *ngIf="activeView() === 'list'"
+        type="button"
+        class="btn-excel"
+        [disabled]="filteredRequests().length === 0"
+        (click)="exportExcel()"
+      >
+        Export Excel
+      </button>
+      <button type="button" class="btn-secondary" (click)="goBack()">&larr; Back</button>
+    </div>
+  </div>
+
+  <!-- 4-Station Warehouse-to-Truck Journey Stepper -->
+  <div
+    class="stepper-card"
+    [class.is-pulsing]="storyState().isPulsing"
+    [class.is-modify]="storyState().isModify"
+    [class.is-cleared]="storyState().isCleared"
+  >
+    <div class="stepper-stations">
+      <div class="step" [class.active]="storyState().step >= 1">
+        <span class="step-num">1</span>
+        <span>Request</span>
+      </div>
+      <div class="step-line" [class.active]="storyState().step >= 2"></div>
+      <div class="step" [class.active]="storyState().step >= 2">
+        <span class="step-num">2</span>
+        <span>HOD Review</span>
+      </div>
+      <div class="step-line" [class.active]="storyState().step >= 3"></div>
+      <div class="step" [class.active]="storyState().step >= 3">
+        <span class="step-num">3</span>
+        <span>Admin Gate</span>
+      </div>
+      <div class="step-line" [class.active]="storyState().step >= 4"></div>
+      <div class="step" [class.active]="storyState().step >= 4">
+        <span class="step-num">4</span>
+        <span>Dispatch Bay</span>
+      </div>
+    </div>
+
+    <div class="mr-story-track" aria-hidden="true">
+      <div class="mr-story-fill" [style.width.%]="storyState().leftPct"></div>
+      <div class="mr-crate-runner" [style.left.%]="storyState().leftPct">
+        <svg class="mr-crate-svg" viewBox="0 0 28 24" fill="none">
+          <rect x="2" y="4" width="24" height="17" rx="3.5" fill="currentColor" />
+          <path d="M2 9h24" stroke="rgba(255,255,255,0.45)" stroke-width="1.4" />
+          <rect x="9" y="12" width="10" height="5" rx="1.2" fill="rgba(255,255,255,0.28)" />
+        </svg>
+        <span class="mr-crate-chip">{{ storyState().caption }}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 1: NEW / MODIFY REQUEST (Full Width) -->
+  <div class="mr-card" *ngIf="activeView() === 'new'">
+    <div class="card-head">
+      <h3>{{ editingRequestId() ? 'Modify &amp; Resubmit Request ' + editingRequestId() : 'New Material Request' }}</h3>
+    </div>
+
+    <div class="modify-banner" *ngIf="editingRequestId() && editingModifyNote()">
+      <strong>HOD Modification Instructions:</strong> {{ editingModifyNote() }}
+    </div>
+
+    <div class="meta-grid">
+      <div class="form-field">
+        <label>Department (Auto-Detected)</label>
+        <input
+          type="text"
+          [value]="userDeptName() || 'Auto-detected from logged-in user'"
+          readonly
+        />
+      </div>
+
+      <div class="form-field">
+        <label>Request Date <span class="req">*</span></label>
+        <input type="date" [ngModel]="requestDate()" (ngModelChange)="requestDate.set($event)" />
+      </div>
+
+      <div class="form-field">
+        <label>Requested By</label>
+        <input
+          type="text"
+          [value]="userEmpName() ? (userEmpName() + ' (EMP-' + requestedBy() + ')') : ('EMP-' + requestedBy())"
+          readonly
+        />
+      </div>
+
+      <div class="form-field full">
+        <label>Purpose</label>
+        <input
+          type="text"
+          [ngModel]="purpose()"
+          (ngModelChange)="purpose.set($event)"
+          maxlength="500"
+          placeholder="Reason for the request"
+        />
+      </div>
+    </div>
+
+    <div class="alert error" *ngIf="formError()">{{ formError() }}</div>
+    <div class="alert success" *ngIf="successMessage()">
+      <span>{{ successMessage() }}</span>
+      <button type="button" class="btn-link" (click)="goToView('approvals')">View in Approvals &rarr;</button>
+    </div>
+
+    <div class="items-head">
+      <h4>Request Items</h4>
+      <button type="button" class="btn-link" (click)="addLine()">+ Add Row</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Item <span class="req">*</span></th>
+            <th class="num">Request Qty <span class="req">*</span></th>
+            <th>Remarks</th>
+            <th class="center">Action</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let line of draftLines(); let i = index">
+            <td>
+              <select class="cell-select" [(ngModel)]="line.STOCK_ID">
+                <option [ngValue]="null">— Select Item —</option>
+                <option *ngFor="let it of requestableItems()" [ngValue]="it.ITEM_ID">
+                  {{ it.ITEM_CODE }} · {{ it.ITEM_NAME }}
+                </option>
+              </select>
+            </td>
+
+            <td class="num">
+              <input
+                type="number"
+                class="cell-input num-input"
+                [(ngModel)]="line.REQUEST_QTY"
+                (keydown)="$event.key === '.' || $event.key === ',' ? $event.preventDefault() : null"
+                min="1"
+                step="1"
+              />
+            </td>
+
+            <td>
+              <input
+                type="text"
+                class="cell-input wide-input"
+                [(ngModel)]="line.REMARKS"
+                maxlength="300"
+                placeholder="Optional remarks"
+              />
+            </td>
+
+            <td class="center">
+              <button
+                type="button"
+                class="remove-btn"
+                [disabled]="draftLines().length <= 1"
+                (click)="removeLine(i)"
+              >
+                &times;
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="form-footer">
+      <button type="button" class="btn-secondary" (click)="editingRequestId() ? cancelModifyEdit() : resetForm()">
+        {{ editingRequestId() ? 'Cancel Edit' : 'Cancel' }}
+      </button>
+      <button type="button" class="btn-primary" [disabled]="submitting()" (click)="submitRequest()">
+        {{ editingRequestId() ? 'Resubmit Modified Request' : 'Submit Request' }}
+      </button>
+    </div>
+  </div>
+
+  <!-- VIEW 2: APPROVALS & INSPECTOR (2-Stage: HOD Inbox vs Admin Final Approval) -->
+  <ng-container *ngIf="activeView() === 'approvals'">
+    <div class="inbox-tabs" *ngIf="isApprover() || isAdmin()">
+      <button
+        *ngIf="isApprover() || isAdmin()"
+        type="button"
+        class="inbox-tab-btn"
+        [class.active]="approvalInboxTab() === 'hod'"
+        (click)="switchApprovalInbox('hod')"
+      >
+        Department HOD Inbox (PENDING_HOD)
+        <span class="tab-dept" *ngIf="userDeptName()">· {{ userDeptName() }}</span>
+      </button>
+
+      <button
+        *ngIf="isAdmin()"
+        type="button"
+        class="inbox-tab-btn"
+        [class.active]="approvalInboxTab() === 'admin'"
+        (click)="switchApprovalInbox('admin')"
+      >
+        Admin Final Approval Inbox (HOD_APPROVED)
+      </button>
+    </div>
+
+    <div class="approvals-grid">
+      <div class="mr-card">
+        <div class="card-head">
+          <h3>
+            {{
+              approvalInboxTab() === 'admin'
+                ? 'HOD Approved Requests'
+                : ('HOD Pending' + (userDeptName() ? ' · ' + userDeptName() : ''))
+            }}
+          </h3>
+        </div>
+
+        <div class="req-selector-list">
+          <div class="empty-note" *ngIf="requests().length === 0">
+            No pending requests in this inbox.
+          </div>
+          <button
+            type="button"
+            class="req-selector-item"
+            *ngFor="let r of requests()"
+            [class.active]="r.REQUEST_ID === selectedRequestId()"
+            (click)="selectRequest(r.REQUEST_ID)"
+          >
+            <div class="sel-top">
+              <span class="id-pill">{{ r.REQUEST_ID }}</span>
+              <span class="status-pill" [ngClass]="r.STATUS.toLowerCase()">{{ r.STATUS }}</span>
+            </div>
+            <strong>{{ r.DEPARTMENT_NAME }}</strong>
+            <small>{{ r.REQUEST_DATE }} · {{ getUserName(r.REQUESTED_BY) }}</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="mr-card" *ngIf="selectedRequest() as req">
+        <div class="card-head">
+          <h3>Approval History · {{ req.REQUEST_ID }} ({{ req.DEPARTMENT_NAME }})</h3>
+          <span class="status-pill" [ngClass]="req.STATUS.toLowerCase()">{{ req.STATUS }}</span>
+        </div>
+
+        <ng-container *ngTemplateOutlet="historyTimeline; context: { $implicit: req }"></ng-container>
+
+        <div class="items-head">
+          <h4>Line Items ({{ req.REQUEST_ID }})</h4>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th class="num">Req Qty</th>
+                <th class="num">App Qty</th>
+                <th class="num">Issued</th>
+                <th>Batch ID</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let item of selectedRequestItems()">
+                <td>{{ getItemLabel(item.STOCK_ID) }}</td>
+                <td class="num">{{ item.REQUEST_QTY }}</td>
+                <td class="num">
+                  <input
+                    *ngIf="canHodApproveSelected() || canAdminApproveSelected(); else readonlyApp"
+                    type="number"
+                    class="cell-input num-input"
+                    [(ngModel)]="item.APPROVED_QTY"
+                    (keydown)="$event.key === '.' || $event.key === ',' ? $event.preventDefault() : null"
+                    min="1"
+                    step="1"
+                    [max]="item.REQUEST_QTY"
+                  />
+                  <ng-template #readonlyApp>{{ item.APPROVED_QTY }}</ng-template>
+                </td>
+                <td class="num">{{ item.ISSUED_QTY }}</td>
+                <td>{{ item.BATCH_ID ? item.BATCH_ID : '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="alert error" *ngIf="formError()">{{ formError() }}</div>
+        <div class="alert success" *ngIf="successMessage()">{{ successMessage() }}</div>
+
+        <div class="approval-box" *ngIf="canRejectSelected()">
+          <input
+            type="text"
+            class="cell-input"
+            [ngModel]="approvalRemark()"
+            (ngModelChange)="approvalRemark.set($event)"
+            maxlength="255"
+            placeholder="Approval / modification instructions / rejection remark..."
+          />
+          <div class="approval-btns">
+            <button type="button" class="btn-danger" (click)="confirmRejectOpen.set(true)">Reject</button>
+            <button
+              *ngIf="canHodApproveSelected() || canAdminApproveSelected()"
+              type="button"
+              class="btn-modify"
+              (click)="requestModificationSelected()"
+            >
+              Modify
+            </button>
+            <button
+              *ngIf="canHodApproveSelected()"
+              type="button"
+              class="btn-success"
+              (click)="hodApproveSelectedRequest()"
+            >
+              Approve
+            </button>
+            <button
+              *ngIf="canAdminApproveSelected()"
+              type="button"
+              class="btn-success"
+              (click)="approveSelectedRequest()"
+            >
+              Final Approve
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- VIEW 3: ALL MATERIAL REQUESTS (Full Width with Spotlight Tabs) -->
+  <div class="mr-card" *ngIf="activeView() === 'list'">
+    <div class="card-head card-head-wrap">
+      <h3>All Material Requests</h3>
+      <div class="list-filters">
+        <select
+          class="dept-filter-select"
+          [ngModel]="departmentFilter()"
+          (ngModelChange)="onDepartmentFilterChange($event)"
+          aria-label="Filter by Department Name"
+        >
+          <option value="">All Departments</option>
+          <option *ngFor="let d of departments()" [value]="d.DEPARTMENT_NAME">{{ d.DEPARTMENT_NAME }}</option>
+        </select>
+        <app-spotlight-tabs
+          [tabs]="statusTabs()"
+          [activeValue]="statusFilter()"
+          (tabChange)="onStatusTabChange($event)"
+        ></app-spotlight-tabs>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Request ID</th>
+            <th>Request Date</th>
+            <th>Department</th>
+            <th>Requested By</th>
+            <th>Approved By</th>
+            <th>Purpose</th>
+            <th>Status</th>
+            <th class="center">Action</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr
+            *ngFor="let r of filteredRequests()"
+            [class.selected-row]="r.REQUEST_ID === selectedRequestId()"
+          >
+            <td><span class="id-pill">{{ r.REQUEST_ID }}</span></td>
+            <td>{{ r.REQUEST_DATE }}</td>
+            <td>{{ r.DEPARTMENT_NAME }}</td>
+            <td>{{ getUserName(r.REQUESTED_BY) }}</td>
+            <td>{{ getUserName(r.APPROVED_BY) }}</td>
+            <td>{{ r.PURPOSE || '—' }}</td>
+            <td>
+              <span class="status-pill" [ngClass]="r.STATUS.toLowerCase()">{{ r.STATUS }}</span>
+            </td>
+            <td class="center">
+              <button
+                type="button"
+                class="btn-link"
+                (click)="selectRequest(r.REQUEST_ID)"
+              >
+                {{ (isApprover() || isAdmin()) ? 'Inspect' : 'Track' }}
+              </button>
+              <button
+                *ngIf="canEditModifyRequest(r)"
+                type="button"
+                class="btn-link"
+                style="margin-left: 8px; color: #b45309;"
+                (click)="startModifyRequest(r.REQUEST_ID)"
+              >
+                Edit &amp; Resubmit
+              </button>
+              <button
+                *ngIf="canCancelRequest(r)"
+                type="button"
+                class="btn-link danger-link"
+                style="margin-left: 8px; color: #dc2626;"
+                (click)="cancelRequest(r.REQUEST_ID)"
+              >
+                Cancel
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- IN-PLACE INSPECT MODAL FOR ALL REQUESTS -->
+  <div class="modal-backdrop" *ngIf="activeView() === 'list' && listInspectOpen() && selectedRequest() as req" (click)="closeListInspect()">
+    <div class="modal-card inspect-modal" (click)="$event.stopPropagation()">
+      <div class="card-head">
+        <h3>Request {{ req.REQUEST_ID }} · {{ req.DEPARTMENT_NAME }}</h3>
+        <div class="modal-head-right">
+          <span class="status-pill" [ngClass]="req.STATUS.toLowerCase()">{{ req.STATUS }}</span>
+          <button type="button" class="close-btn" (click)="closeListInspect()" aria-label="Close">&times;</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <div class="inspect-meta">
+          <div><span>Date:</span> <strong>{{ req.REQUEST_DATE }}</strong></div>
+          <div><span>Requested By:</span> <strong>{{ getUserName(req.REQUESTED_BY) }}</strong></div>
+          <div><span>Approved By:</span> <strong>{{ getUserName(req.APPROVED_BY) }}</strong></div>
+          <div><span>Purpose:</span> <strong>{{ req.PURPOSE || '—' }}</strong></div>
+        </div>
+
+        <div class="modify-banner" *ngIf="req.STATUS === 'MODIFY' && latestModifyRemark()">
+          <strong>Modification Required from HOD:</strong> {{ latestModifyRemark() }}
+        </div>
+
+        <div class="items-head">
+          <h4>Approval History</h4>
+        </div>
+        <ng-container *ngTemplateOutlet="historyTimeline; context: { $implicit: req }"></ng-container>
+
+        <div class="items-head">
+          <h4>Line Items ({{ selectedRequestItems().length }})</h4>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th class="num">Req Qty</th>
+                <th class="num">App Qty</th>
+                <th class="num">Issued</th>
+                <th>Batch ID</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let item of selectedRequestItems()">
+                <td>{{ getItemLabel(item.STOCK_ID) }}</td>
+                <td class="num">{{ item.REQUEST_QTY }}</td>
+                <td class="num">{{ item.APPROVED_QTY }}</td>
+                <td class="num">{{ item.ISSUED_QTY }}</td>
+                <td>{{ item.BATCH_ID ? item.BATCH_ID : '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="form-footer">
+        <button
+          *ngIf="canEditModifyRequest(req)"
+          type="button"
+          class="btn-modify"
+          (click)="startModifyRequest(req.REQUEST_ID)"
+        >
+          Edit &amp; Resubmit &rarr;
+        </button>
+        <button
+          *ngIf="(isApprover() || isAdmin()) && (req.STATUS === 'PENDING_HOD' || req.STATUS === 'HOD_APPROVED')"
+          type="button"
+          class="btn-primary"
+          (click)="openInApprovals(req.REQUEST_ID)"
+        >
+          Open in Approvals &rarr;
+        </button>
+        <button type="button" class="btn-secondary" (click)="closeListInspect()">Close</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<app-confirm-action
+  [open]="confirmRejectOpen()"
+  title="Reject Material Request?"
+  [message]="'Are you sure you want to reject Request ' + selectedRequest()?.REQUEST_ID + '? This will record a REJECTED entry in history.'"
+  confirmLabel="Reject Request"
+  tone="danger"
+  (confirmed)="rejectSelectedRequest(); confirmRejectOpen.set(false)"
+  (cancelled)="confirmRejectOpen.set(false)"
+></app-confirm-action>
+
+<ng-template #historyTimeline let-req>
+  <app-workflow-tracker [status]="req.STATUS" [history]="selectedRequestHistory()"></app-workflow-tracker>
+</ng-template>

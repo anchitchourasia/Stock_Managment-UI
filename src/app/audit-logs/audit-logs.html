@@ -1,0 +1,130 @@
+<section class="audit-logs">
+  <div class="al-header">
+    <h1>Audit Logs</h1>
+    <div class="al-header-actions">
+      <button type="button" class="btn-excel" [disabled]="filteredLogs().length === 0" (click)="exportExcel()">
+        Export Excel
+      </button>
+      <button type="button" class="btn-secondary" (click)="goBack()">&larr; Back</button>
+    </div>
+  </div>
+
+  <div class="al-card">
+    <div class="form-error" *ngIf="loadError()" style="margin-bottom: 12px; color: #dc2626; font-size: 13px; font-weight: 600;">
+      {{ loadError() }}
+    </div>
+
+    <!-- Filters -->
+    <div class="al-filters">
+      <div class="filter-field date-span">
+        <label>Date Range</label>
+        <app-smart-date
+          [from]="fromDate()"
+          [to]="toDate()"
+          (rangeChange)="onDateRangeChange($event)"
+        ></app-smart-date>
+      </div>
+
+      <div class="filter-field">
+        <label>Action Type</label>
+        <select [ngModel]="selectedActionType()" (ngModelChange)="onActionChange($event)">
+          <option value="ALL">All Actions</option>
+          <option *ngFor="let a of actionTypes" [value]="a">{{ a }}</option>
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label>Table Name</label>
+        <select [ngModel]="selectedTableName()" (ngModelChange)="onTableChange($event)">
+          <option value="ALL">All Tables</option>
+          <option *ngFor="let t of tableNames" [value]="t">{{ t }}</option>
+        </select>
+      </div>
+
+      <div class="filter-field">
+        <label>User ID</label>
+        <input
+          type="text"
+          [ngModel]="userIdFilter()"
+          (ngModelChange)="onUserIdChange($event)"
+          placeholder="EMP_CODE"
+        />
+      </div>
+
+      <button type="button" class="btn-secondary reset-btn" (click)="resetFilters()">Reset</button>
+    </div>
+
+    <!-- INV_AUDIT_LOGS Table -->
+    <div class="al-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Audit ID</th>
+            <th>Action Date</th>
+            <th>User ID</th>
+            <th>Action Type</th>
+            <th>Table Name</th>
+            <th>Record ID</th>
+            <th>Old Value</th>
+            <th>New Value</th>
+            <th class="center">Snapshot</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let log of filteredLogs()">
+            <td><span class="id-pill">{{ log.AUDIT_ID }}</span></td>
+            <td>{{ log.ACTION_DATE | date:'dd-MM-yyyy HH:mm:ss' }}</td>
+            <td>{{ log.USER_ID ?? '—' }}</td>
+            <td><span class="action-pill" [ngClass]="log.ACTION_TYPE.toLowerCase()">{{ log.ACTION_TYPE }}</span></td>
+            <td><code class="table-code">{{ log.TABLE_NAME }}</code></td>
+            <td>{{ log.RECORD_ID ?? '—' }}</td>
+            <td class="clob-cell" [title]="log.OLD_VALUE || ''">{{ log.OLD_VALUE || '—' }}</td>
+            <td class="clob-cell" [title]="log.NEW_VALUE || ''">{{ log.NEW_VALUE || '—' }}</td>
+            <td class="center">
+              <button type="button" class="btn-link" (click)="openSnapshot(log)">View</button>
+            </td>
+          </tr>
+
+          <tr *ngIf="filteredLogs().length === 0">
+            <td colspan="9" class="empty-state">No audit log records match the selected filters.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Snapshot Modal -->
+<div class="modal-backdrop" *ngIf="selectedLog() as log" (click)="closeSnapshot()">
+  <div class="modal-dialog" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h2>Audit Record {{ log.AUDIT_ID }} · {{ log.ACTION_TYPE }}</h2>
+      <button type="button" class="close-btn" (click)="closeSnapshot()">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="meta-summary">
+        <div><span>User ID:</span> <strong>{{ log.USER_ID ?? '—' }}</strong></div>
+        <div><span>Table:</span> <strong>{{ log.TABLE_NAME }}</strong></div>
+        <div><span>Record ID:</span> <strong>{{ log.RECORD_ID ?? '—' }}</strong></div>
+        <div><span>Action Date:</span> <strong>{{ log.ACTION_DATE | date:'dd-MM-yyyy HH:mm:ss' }}</strong></div>
+      </div>
+
+      <div class="diff-grid">
+        <div class="diff-box">
+          <h4>OLD_VALUE</h4>
+          <pre>{{ log.OLD_VALUE || 'NULL' }}</pre>
+        </div>
+        <div class="diff-box">
+          <h4>NEW_VALUE</h4>
+          <pre>{{ log.NEW_VALUE || 'NULL' }}</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" (click)="closeSnapshot()">Close</button>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,128 @@
+<div class="auth-stage" (pointermove)="onStagePointerMove($event)">
+  <div
+    class="ambient-aura"
+    [style.background]="'radial-gradient(460px circle at ' + auraX() + '% ' + auraY() + '%, rgba(208, 242, 75, 0.22), rgba(200, 230, 255, 0.16) 45%, transparent 75%)'"
+  ></div>
+
+  <!-- Easylog-inspired frosted top bar -->
+  <header class="auth-nav">
+    <div class="brand-badge">
+      <span class="brand-mark">✦</span>
+      <span class="brand-name">StockFlow</span>
+    </div>
+
+    <nav class="glass-pill" aria-label="Portal links">
+      <span>Inventory</span>
+      <span>Stock IN / OUT</span>
+      <span>Requests</span>
+      <span>Audit Trail</span>
+    </nav>
+
+    <app-aquarium-toggle></app-aquarium-toggle>
+  </header>
+
+  <main class="auth-layout">
+    <!-- Left Easylog editorial hero -->
+    <section class="hero-copy">
+      <span class="hero-eyebrow">INVENTORY &amp; ASSET MANAGEMENT</span>
+      <h1>
+        <span class="hero-serif">Every asset</span>
+        <span class="hero-sans">tells a story.</span>
+      </h1>
+      <p class="hero-lead">
+        Track stock movements, material requests, returns, and Oracle-backed audit trails with real-time precision.
+      </p>
+
+      <div class="hero-highlights">
+        <div class="highlight-pill">Passwordless EmpCode Auth</div>
+        <div class="highlight-pill">Role-Based Access (INV_USERS)</div>
+        <div class="highlight-pill">Full Audit Trail</div>
+      </div>
+    </section>
+
+    <!-- Right Pip + Paper Card -->
+    <section class="pip-card-wrap">
+      <div class="pip-perch">
+        <app-pip-companion
+          [focusedField]="focusedField()"
+          [typedLength]="empCodeInput().length"
+          [peeking]="false"
+          [hoverSubmit]="hoverSubmit()"
+          [submitState]="submitState()"
+        />
+      </div>
+
+      <div class="pip-card" [class.card-shake]="submitState() === 'error'">
+        <div class="card-cap">QUIET SPACES · EMP_CODE LOGIN</div>
+        <h2 class="card-title">Welcome back</h2>
+
+        <form (ngSubmit)="login()" #loginForm="ngForm" novalidate>
+          <div
+            class="pip-field"
+            [class.focused]="focusedField() === 'text' && !empCodeError()"
+            [class.field-error]="!!empCodeError()"
+          >
+            <label class="field-label" for="empCode">Emp Code</label>
+            <input
+              id="empCode"
+              type="text"
+              inputmode="numeric"
+              name="empCode"
+              [ngModel]="empCodeInput()"
+              (ngModelChange)="empCodeInput.set($event)"
+              placeholder="e.g. 1001"
+              autocomplete="username"
+              (focus)="onEmpCodeFocus()"
+              (blur)="onEmpCodeBlur()"
+            />
+            @if (empCodeError()) {
+              <span class="inline-err">{{ empCodeError() }}</span>
+            }
+          </div>
+
+          <div class="field-meta">
+            <label class="remember-check">
+              <input
+                type="checkbox"
+                name="rememberMe"
+                [ngModel]="rememberMe()"
+                (ngModelChange)="rememberMe.set($event)"
+              />
+              <span>Keep me signed in</span>
+            </label>
+            <span class="remember-check" [title]="userServiceUrl">Passwordless · INV_USERS</span>
+          </div>
+
+          <button
+            type="submit"
+            class="pip-submit"
+            [class.is-loading]="submitState() === 'loading'"
+            [class.is-success]="submitState() === 'success'"
+            [disabled]="submitState() === 'loading'"
+            (mouseenter)="hoverSubmit.set(true)"
+            (mouseleave)="hoverSubmit.set(false)"
+          >
+            @if (submitState() === 'loading') {
+              <span class="btn-spinner"></span>
+              <span>Checking...</span>
+            } @else if (submitState() === 'success') {
+              <span>Welcome back!</span>
+            } @else {
+              <span>Sign in with Emp Code</span>
+            }
+          </button>
+
+          @if (message()) {
+            <div
+              class="status-banner"
+              [class.status-err]="submitState() === 'error'"
+              [class.status-ok]="submitState() === 'success'"
+            >
+              {{ message() }}
+            </div>
+          }
+        </form>
+      </div>
+    </section>
+  </main>
+</div>

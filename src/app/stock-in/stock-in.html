@@ -1,0 +1,251 @@
+<section class="stock-in">
+  <!-- Header -->
+  <div class="si-header">
+    <h1>Stock IN</h1>
+    <div class="si-header-actions">
+      <button type="button" class="btn-excel" [disabled]="batches().length === 0" (click)="exportExcel()">
+        Export Excel
+      </button>
+      <button type="button" class="btn-secondary" (click)="goBack()">&larr; Back</button>
+    </div>
+  </div>
+
+  <!-- Receipt Entry Card (INV_STOCK_IN_DETAIL) -->
+  <div class="si-card">
+    <div class="si-meta-grid">
+      <div class="form-field">
+        <label>In Date <span class="req">*</span></label>
+        <input type="date" [ngModel]="inDate()" (ngModelChange)="inDate.set($event)" />
+      </div>
+
+      <div class="form-field">
+        <label>Vendor <span class="req">*</span></label>
+        <select *ngIf="vendors().length > 0; else vendorIdInput" [ngModel]="vendorId()" (ngModelChange)="vendorId.set($event)">
+          <option *ngFor="let v of vendors()" [ngValue]="v.VENDOR_ID">{{ v.VENDOR_NAME }}</option>
+        </select>
+        <ng-template #vendorIdInput>
+          <input type="number" min="1" [ngModel]="vendorId()" (ngModelChange)="vendorId.set($event)" placeholder="Vendor ID (e.g. 1)" />
+        </ng-template>
+      </div>
+
+      <div class="form-field">
+        <label>Invoice No</label>
+        <input
+          type="text"
+          [ngModel]="invoiceNo()"
+          (ngModelChange)="invoiceNo.set($event)"
+          maxlength="50"
+          placeholder="Optional"
+        />
+      </div>
+
+      <div class="form-field">
+        <label>Invoice File</label>
+        <div class="file-input-wrap">
+          <input
+            type="text"
+            [ngModel]="invoiceFile()"
+            (ngModelChange)="invoiceFile.set($event)"
+            maxlength="255"
+            placeholder="Optional file path / URL"
+          />
+          <label class="file-btn">
+            Browse
+            <input type="file" hidden (change)="onFileSelected($event)" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="alert error" *ngIf="formError()">{{ formError() }}</div>
+    <div class="alert success" *ngIf="successMessage()">{{ successMessage() }}</div>
+
+    <div class="si-section-head">
+      <h3>Items</h3>
+      <button type="button" class="btn-link" (click)="addLine()">+ Add Row</button>
+    </div>
+
+    <div class="si-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Item <span class="req">*</span></th>
+            <th class="num">Quantity In <span class="req">*</span></th>
+            <th class="num">Rate (₹) <span class="req">*</span></th>
+            <th>Expiry Date</th>
+            <th class="num">Total Value (₹)</th>
+            <th class="center">Action</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let line of lines(); let i = index; trackBy: trackByIndex">
+            <td>
+              <select
+                class="cell-select"
+                [ngModel]="line.ITEM_ID"
+                (ngModelChange)="onItemSelected(i, $event)"
+              >
+                <option [ngValue]="null">— Select Item —</option>
+                <option *ngFor="let it of itemsCatalog()" [ngValue]="it.ITEM_ID">
+                  {{ it.ITEM_CODE }} · {{ it.ITEM_NAME }}
+                </option>
+              </select>
+            </td>
+
+            <td class="num">
+              <input
+                type="number"
+                class="cell-input num-input"
+                [ngModel]="line.QUANTITY_IN"
+                (ngModelChange)="onLineFieldChange(i, 'QUANTITY_IN', $event)"
+                (keydown)="$event.key === '.' || $event.key === ',' ? $event.preventDefault() : null"
+                min="1"
+                step="1"
+              />
+            </td>
+
+            <td class="num">
+              <input
+                type="number"
+                class="cell-input num-input"
+                [ngModel]="line.RATE"
+                (ngModelChange)="onLineFieldChange(i, 'RATE', $event)"
+                min="0"
+                step="0.01"
+              />
+            </td>
+
+            <td>
+              <input type="date" class="cell-input" [(ngModel)]="line.EXPIRY_DATE" />
+            </td>
+
+            <td class="num total-cell">
+              {{ ((line.QUANTITY_IN || 0) * (line.RATE || 0)) | number:'1.2-2' }}
+            </td>
+
+            <td class="center">
+              <button
+                type="button"
+                class="remove-btn"
+                [disabled]="lines().length <= 1"
+                (click)="removeLine(i)"
+                title="Remove Row"
+              >
+                &times;
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="si-footer">
+      <div class="total-summary">
+        <span>Total Value :</span>
+        <strong>₹ {{ grandTotal() | number:'1.2-2' }}</strong>
+      </div>
+
+      <button type="button" class="btn-primary" [disabled]="submitting()" (click)="submitReceipt()">
+        {{ submitting() ? 'Submitting...' : 'Submit' }}
+      </button>
+    </div>
+  </div>
+
+  <!-- INV_STOCK_IN_DETAIL Records -->
+  <div class="si-card">
+    <div class="si-batches-head">
+      <h3>Stock IN Records</h3>
+      <span>{{ batches().length }} records</span>
+    </div>
+
+    <div class="si-table-wrap" [class.scan-dissolve]="scanPulse()">
+      <table>
+        <thead>
+          <tr>
+            <th>Stock IN ID</th>
+            <th>In Date</th>
+            <th>Item</th>
+            <th>Vendor</th>
+            <th>Received By</th>
+            <th class="num">Qty In</th>
+            <th class="num">Remaining Qty</th>
+            <th class="num">Rate (₹)</th>
+            <th class="num">Total Value (₹)</th>
+            <th>Expiry Date</th>
+            <th>Invoice No</th>
+            <th>Batch QR</th>
+            <th class="center">QR Printed</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let b of batches()">
+            <td><span class="batch-pill">{{ b.STOCK_IN_ID }}</span></td>
+            <td>{{ b.IN_DATE }}</td>
+            <td>
+              <div class="item-main">{{ b.ITEM_NAME }}</div>
+              <div class="item-sub">{{ b.ITEM_CODE }}</div>
+            </td>
+            <td>{{ b.VENDOR_NAME }}</td>
+            <td>{{ b.RECEIVED_BY }}</td>
+            <td class="num">{{ b.QUANTITY_IN }}</td>
+            <td class="num"><strong>{{ b.REMAINING_QTY }}</strong></td>
+            <td class="num">₹ {{ b.RATE | number:'1.2-2' }}</td>
+            <td class="num"><strong>₹ {{ b.TOTAL_VALUE | number:'1.2-2' }}</strong></td>
+            <td>{{ b.EXPIRY_DATE || '—' }}</td>
+            <td>{{ b.INVOICE_NO || '—' }}</td>
+            <td><code class="qr-code">{{ b.BATCH_QR_CODE }}</code></td>
+            <td class="center">
+              <button
+                type="button"
+                class="qr-btn"
+                [class.printed]="b.QR_PRINTED_FLAG === 'Y'"
+                (click)="openQrModal(b)"
+              >
+                {{ b.QR_PRINTED_FLAG === 'Y' ? 'Y (Printed)' : 'N (Print)' }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Batch QR Modal -->
+<div class="modal-backdrop" *ngIf="qrBatchPreview() as batch" (click)="closeQrModal()">
+  <div class="modal-dialog" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h2>Batch QR · {{ batch.STOCK_IN_ID }}</h2>
+      <button type="button" class="close-btn" (click)="closeQrModal()">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="sticker-card">
+        <svg viewBox="0 0 64 64" class="qr-svg" aria-label="Batch QR">
+          <rect x="4" y="4" width="20" height="20" fill="none" stroke="#0f172a" stroke-width="4" />
+          <rect x="10" y="10" width="8" height="8" fill="#0f172a" />
+          <rect x="40" y="4" width="20" height="20" fill="none" stroke="#0f172a" stroke-width="4" />
+          <rect x="46" y="10" width="8" height="8" fill="#0f172a" />
+          <rect x="4" y="40" width="20" height="20" fill="none" stroke="#0f172a" stroke-width="4" />
+          <rect x="10" y="46" width="8" height="8" fill="#0f172a" />
+          <path d="M30 8h4v8h-4zm0 14h8v4h-8zm8 8h10v4H38zm-10 4h6v6h-6zm14 8h16v4H42zm-12 8h8v8h-8zm16 4h10v4H46z" fill="#0f172a" />
+        </svg>
+        <div class="sticker-info">
+          <strong>{{ batch.ITEM_NAME }}</strong>
+          <div class="sticker-code">{{ batch.BATCH_QR_CODE }}</div>
+          <p>In Date: {{ batch.IN_DATE }} · Qty: {{ batch.QUANTITY_IN }}</p>
+          <p *ngIf="batch.EXPIRY_DATE">Expiry: {{ batch.EXPIRY_DATE }}</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" (click)="closeQrModal()">Close</button>
+      <button type="button" class="btn-primary" (click)="markQrPrinted(batch)">
+        {{ batch.QR_PRINTED_FLAG === 'Y' ? 'Printed ✓' : 'Mark Printed (Y)' }}
+      </button>
+    </div>
+  </div>
+</div>

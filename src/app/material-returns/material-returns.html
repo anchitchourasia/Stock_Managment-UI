@@ -1,0 +1,415 @@
+<section class="material-returns">
+  <div class="mret-header">
+    <div>
+      <h1>Material Returns</h1>
+      <p class="mret-subtitle">
+        {{
+          activeView() === 'new'
+            ? 'Create a department or supplier material return'
+            : activeView() === 'inspect'
+            ? 'Inspect returned batch quantities & approve or cancel returns'
+            : 'All department and supplier material returns'
+        }}
+      </p>
+    </div>
+
+    <div class="mret-header-actions">
+      <button
+        *ngIf="activeView() !== 'new'"
+        type="button"
+        class="btn-primary"
+        (click)="goToView('new')"
+      >
+        + New Return
+      </button>
+      <button
+        *ngIf="activeView() === 'list'"
+        type="button"
+        class="btn-excel"
+        [disabled]="filteredReturns().length === 0"
+        (click)="exportExcel()"
+      >
+        Export Excel
+      </button>
+      <button type="button" class="btn-secondary" (click)="goBack()">&larr; Back</button>
+    </div>
+  </div>
+
+  <!-- VIEW 1: NEW RETURN (Full Width) -->
+  <div class="mret-card" *ngIf="activeView() === 'new'">
+    <div class="card-head">
+      <h3>New Material Return</h3>
+    </div>
+
+    <div class="meta-grid">
+      <div class="form-field">
+        <label>Return Number <span class="req">*</span></label>
+        <input
+          type="text"
+          class="readonly-input"
+          [value]="returnNumber()"
+          readonly
+          tabindex="-1"
+          title="Auto-generated Return Number"
+        />
+      </div>
+
+      <div class="form-field">
+        <label>Return Date <span class="req">*</span></label>
+        <input
+          type="date"
+          class="readonly-input readonly-date"
+          [value]="returnDate()"
+          readonly
+          tabindex="-1"
+          title="Return Date is locked to today's system date"
+        />
+      </div>
+
+      <div class="form-field">
+        <label>Return Type <span class="req">*</span></label>
+        <select *ngIf="canReviewReturns(); else requesterReturnType" [ngModel]="returnType()" (ngModelChange)="onReturnTypeChange($event)">
+          <option value="DEPARTMENT_RETURN">DEPARTMENT_RETURN</option>
+          <option value="SUPPLIER_RETURN">SUPPLIER_RETURN</option>
+        </select>
+        <ng-template #requesterReturnType>
+          <input
+            type="text"
+            class="readonly-input"
+            value="DEPARTMENT_RETURN"
+            readonly
+            tabindex="-1"
+            title="Requesters can only submit Department Returns"
+          />
+        </ng-template>
+      </div>
+
+      <div class="form-field" *ngIf="returnType() === 'DEPARTMENT_RETURN'">
+        <label>Department <span class="req">*</span></label>
+        <input
+          type="text"
+          class="readonly-input"
+          [value]="departmentDisplayName()"
+          readonly
+          tabindex="-1"
+          title="Auto-fetched from logged-in user's department"
+        />
+      </div>
+
+      <div class="form-field" *ngIf="returnType() === 'SUPPLIER_RETURN'">
+        <label>Supplier <span class="req">*</span></label>
+        <select [ngModel]="supplierId()" (ngModelChange)="supplierId.set($event)">
+          <option *ngFor="let s of suppliers()" [ngValue]="s.SUPPLIER_ID">{{ s.SUPPLIER_NAME }}</option>
+        </select>
+      </div>
+
+      <div class="form-field full">
+        <label>Reason <span class="req">*</span></label>
+        <input
+          type="text"
+          [ngModel]="reason()"
+          (ngModelChange)="reason.set($event)"
+          maxlength="500"
+          required
+          placeholder="Reason for the return"
+        />
+      </div>
+    </div>
+
+    <div class="alert error" *ngIf="formError()">{{ formError() }}</div>
+    <div class="alert success" *ngIf="successMessage()">
+      <span>{{ successMessage() }}</span>
+      <button type="button" class="btn-link" *ngIf="canReviewReturns()" (click)="goToView('inspect')">Inspect Return &rarr;</button>
+    </div>
+
+    <div class="items-head">
+      <h4>Returned Items (INV_GOODS_RETURN_ITEMS)</h4>
+      <button type="button" class="btn-link" (click)="addLine()">+ Add Row</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Item <span class="req">*</span></th>
+            <th>Batch ID <span class="req">*</span></th>
+            <th class="num">Return Qty <span class="req">*</span></th>
+            <th class="num" *ngIf="canReviewReturns()">Accepted Qty</th>
+            <th>Remarks</th>
+            <th class="center">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let line of draftLines(); let i = index; trackBy: trackByIndex">
+            <td>
+              <select class="cell-select" [ngModel]="line.STOCK_ID" (ngModelChange)="onItemSelected(i, $event)">
+                <option [ngValue]="null">
+                  {{
+                    returnType() === 'DEPARTMENT_RETURN' && returnableItemsDropdown().length === 0
+                      ? '— No issued items available to return —'
+                      : '— Select Item —'
+                  }}
+                </option>
+                <option *ngFor="let it of returnableItemsDropdown()" [ngValue]="it.ITEM_ID">
+                  {{ it.ITEM_CODE }} · {{ it.ITEM_NAME }}
+                </option>
+              </select>
+            </td>
+            <td>
+              <ng-container *ngIf="getBatchesForItem(line.STOCK_ID).length > 0; else manualBatchInput">
+                <select class="cell-select" [(ngModel)]="line.BATCH_ID" [disabled]="!line.STOCK_ID">
+                  <option [ngValue]="null">— Select Batch —</option>
+                  <option *ngFor="let b of getBatchesForItem(line.STOCK_ID)" [ngValue]="b.STOCK_IN_ID">
+                    {{ b.STOCK_IN_ID }} ({{ b.BATCH_QR_CODE }})
+                  </option>
+                </select>
+              </ng-container>
+              <ng-template #manualBatchInput>
+                <input
+                  type="number"
+                  class="cell-input num-input"
+                  [(ngModel)]="line.BATCH_ID"
+                  [disabled]="!line.STOCK_ID"
+                  min="1"
+                  step="1"
+                  placeholder="Batch ID"
+                />
+              </ng-template>
+            </td>
+            <td class="num">
+              <input
+                type="number"
+                class="cell-input num-input"
+                [(ngModel)]="line.RETURN_QTY"
+                (keydown)="$event.key === '.' || $event.key === ',' ? $event.preventDefault() : null"
+                [disabled]="!line.STOCK_ID"
+                min="1"
+                [max]="getMaxReturnableQty(line)"
+                step="1"
+              />
+              <div class="item-sub" *ngIf="line.STOCK_ID && getMaxReturnableQty(line) !== null">
+                Max returnable: {{ getMaxReturnableQty(line) }}
+              </div>
+            </td>
+            <td class="num" *ngIf="canReviewReturns()">
+              <input
+                type="number"
+                class="cell-input num-input"
+                [(ngModel)]="line.ACCEPTED_QTY"
+                (keydown)="$event.key === '.' || $event.key === ',' ? $event.preventDefault() : null"
+                [disabled]="!line.STOCK_ID"
+                min="0"
+                [max]="line.RETURN_QTY"
+                step="1"
+              />
+            </td>
+            <td>
+              <input
+                type="text"
+                class="cell-input"
+                [(ngModel)]="line.REMARKS"
+                [disabled]="!line.STOCK_ID"
+                maxlength="300"
+                placeholder="Optional"
+              />
+            </td>
+            <td class="center">
+              <button type="button" class="remove-btn" [disabled]="draftLines().length <= 1" (click)="removeLine(i)">
+                &times;
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="form-footer">
+      <ng-container *ngIf="canReviewReturns(); else requesterSubmit">
+        <button type="button" class="btn-secondary" [disabled]="submitting()" (click)="saveReturn('DRAFT')">
+          Save Draft
+        </button>
+        <button type="button" class="btn-primary" [disabled]="submitting()" (click)="saveReturn('RECEIVED')">
+          Receive Return
+        </button>
+      </ng-container>
+      <ng-template #requesterSubmit>
+        <button type="button" class="btn-primary" [disabled]="submitting()" (click)="saveReturn('DRAFT')">
+          Submit Return
+        </button>
+      </ng-template>
+    </div>
+  </div>
+
+  <!-- VIEW 2: INSPECT & APPROVE (Spacious 2-Column) -->
+  <div class="inspect-grid" *ngIf="activeView() === 'inspect'">
+    <div class="mret-card inspect-list-card">
+      <div class="card-head">
+        <h3>Select Return</h3>
+        <span class="count-pill">{{ inspectReturns().length }}</span>
+      </div>
+
+      <div class="inspect-filters">
+        <input
+          type="text"
+          class="cell-input inspect-search"
+          [ngModel]="inspectSearch()"
+          (ngModelChange)="inspectSearch.set($event)"
+          placeholder="Search return #, dept, emp..."
+        />
+        <select
+          class="filter-select inspect-select"
+          [ngModel]="inspectStatusFilter()"
+          (ngModelChange)="inspectStatusFilter.set($event)"
+        >
+          <option value="ALL">All Statuses</option>
+          <option value="PENDING">Pending (Draft / Received)</option>
+          <option value="DRAFT">DRAFT</option>
+          <option value="RECEIVED">RECEIVED</option>
+          <option value="APPROVED">APPROVED</option>
+          <option value="CANCELLED">CANCELLED</option>
+        </select>
+      </div>
+
+      <div class="ret-selector-list">
+        <button
+          type="button"
+          class="ret-selector-item"
+          *ngFor="let r of inspectReturns()"
+          [class.active]="r.RETURN_ID === selectedReturnId()"
+          (click)="selectReturn(r.RETURN_ID)"
+        >
+          <div class="sel-top">
+            <span class="id-pill">{{ r.RETURN_NUMBER }}</span>
+            <span class="status-pill" [ngClass]="r.STATUS.toLowerCase()">{{ r.STATUS }}</span>
+          </div>
+          <strong>{{ getSourceLabel(r) }}</strong>
+          <small>{{ r.RETURN_DATE }} · Emp {{ r.CREATED_BY }}</small>
+        </button>
+        <div class="empty-selector" *ngIf="inspectReturns().length === 0">
+          No matching returns found.
+        </div>
+      </div>
+    </div>
+
+    <div class="mret-card inspect-detail-card" *ngIf="selectedReturn() as ret">
+      <div class="card-head">
+        <h3>{{ ret.RETURN_NUMBER }}</h3>
+        <span class="status-pill" [ngClass]="ret.STATUS.toLowerCase()">{{ ret.STATUS }}</span>
+      </div>
+
+      <div class="detail-meta">
+        <div><span>Type:</span> <strong>{{ ret.RETURN_TYPE }}</strong></div>
+        <div><span>Source:</span> <strong>{{ getSourceLabel(ret) }}</strong></div>
+        <div><span>Created By:</span> <strong>{{ ret.CREATED_BY }}</strong></div>
+        <div><span>Date:</span> <strong>{{ ret.RETURN_DATE }}</strong></div>
+        <div class="full"><span>Reason:</span> <strong>{{ ret.REASON || '—' }}</strong></div>
+      </div>
+
+      <div class="alert error" *ngIf="formError()">{{ formError() }}</div>
+      <div class="alert success" *ngIf="successMessage()">{{ successMessage() }}</div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Batch ID</th>
+              <th class="num">Return Qty</th>
+              <th class="num">Accepted Qty</th>
+              <th>Remarks</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let item of selectedReturnItems()">
+              <td>{{ getItemLabel(item.STOCK_ID) }}</td>
+              <td><span class="batch-pill">{{ item.BATCH_ID }}</span></td>
+              <td class="num">{{ item.RETURN_QTY }}</td>
+              <td class="num"><strong>{{ item.ACCEPTED_QTY }}</strong></td>
+              <td>{{ item.REMARKS || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="status-actions" *ngIf="(ret.STATUS === 'DRAFT' || ret.STATUS === 'RECEIVED') && canReviewReturns()">
+        <button type="button" class="btn-danger" (click)="confirmCancelOpen.set(true)">
+          Cancel Return
+        </button>
+        <button
+          *ngIf="ret.STATUS === 'DRAFT'"
+          type="button"
+          class="btn-primary"
+          (click)="updateReturnStatus(ret.RETURN_ID, 'RECEIVED')"
+        >
+          Mark Received
+        </button>
+        <button
+          *ngIf="ret.STATUS === 'RECEIVED'"
+          type="button"
+          class="btn-success"
+          (click)="updateReturnStatus(ret.RETURN_ID, 'APPROVED')"
+        >
+          Approve Return
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 3: MATERIAL RETURNS LIST (Full Width with Spotlight Tabs) -->
+  <div class="mret-card" *ngIf="activeView() === 'list'">
+    <div class="card-head card-head-wrap">
+      <h3>Material Returns List</h3>
+      <app-spotlight-tabs
+        [tabs]="statusTabs()"
+        [activeValue]="statusFilter()"
+        (tabChange)="onStatusTabChange($event)"
+      ></app-spotlight-tabs>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Return ID</th>
+            <th>Return Number</th>
+            <th>Return Date</th>
+            <th>Return Type</th>
+            <th>Department / Supplier</th>
+            <th>Reason</th>
+            <th>Created By</th>
+            <th>Status</th>
+            <th class="center">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let r of filteredReturns()" [class.selected-row]="r.RETURN_ID === selectedReturnId()">
+            <td><span class="id-pill">{{ r.RETURN_ID }}</span></td>
+            <td><strong>{{ r.RETURN_NUMBER }}</strong></td>
+            <td>{{ r.RETURN_DATE }}</td>
+            <td><span class="type-pill">{{ r.RETURN_TYPE }}</span></td>
+            <td>{{ getSourceLabel(r) }}</td>
+            <td>{{ r.REASON || '—' }}</td>
+            <td>{{ r.CREATED_BY }}</td>
+            <td><span class="status-pill" [ngClass]="r.STATUS.toLowerCase()">{{ r.STATUS }}</span></td>
+            <td class="center">
+              <button type="button" class="btn-link" *ngIf="canReviewReturns(); else noInspect" (click)="inspectReturn(r.RETURN_ID)">
+                Inspect &rarr;
+              </button>
+              <ng-template #noInspect>—</ng-template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<app-confirm-action
+  [open]="confirmCancelOpen()"
+  title="Cancel Material Return?"
+  [message]="'Are you sure you want to cancel ' + selectedReturn()?.RETURN_NUMBER + '?'"
+  confirmLabel="Cancel Return"
+  tone="danger"
+  (confirmed)="updateReturnStatus(selectedReturn()!.RETURN_ID, 'CANCELLED'); confirmCancelOpen.set(false)"
+  (cancelled)="confirmCancelOpen.set(false)"
+></app-confirm-action>

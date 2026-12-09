@@ -1,0 +1,15 @@
+<div class="smart-date">
+  <div class="preset-pills" role="group" aria-label="Date Range Presets">
+    <button type="button" [class.active]="activePreset() === 'today'" (click)="selectPreset('today')">Today</button>
+    <button type="button" [class.active]="activePreset() === '7d'" (click)="selectPreset('7d')">7D</button>
+    <button type="button" [class.active]="activePreset() === '30d'" (click)="selectPreset('30d')">30D</button>
+    <button type="button" [class.active]="activePreset() === 'all'" (click)="selectPreset('all')">All</button>
+    <button type="button" [class.active]="activePreset() === 'custom'" (click)="selectPreset('custom')">Custom</button>
+  </div>
+
+  <div class="date-inputs">
+    <input type="date" [ngModel]="from" (ngModelChange)="onCustomFrom($event)" aria-label="From Date" />
+    <span class="sep">&rarr;</span>
+    <input type="date" [ngModel]="to" (ngModelChange)="onCustomTo($event)" aria-label="To Date" />
+  </div>
+</div>

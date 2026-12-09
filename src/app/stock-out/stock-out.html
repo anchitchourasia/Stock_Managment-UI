@@ -1,0 +1,312 @@
+<section class="stock-out">
+  <div class="so-header">
+    <h1>Stock OUT</h1>
+    <div class="so-header-actions">
+      <button type="button" class="btn-excel" [disabled]="records().length === 0" (click)="exportExcel()">
+        Export Excel
+      </button>
+      <button type="button" class="btn-secondary" (click)="goBack()">&larr; Back</button>
+    </div>
+  </div>
+
+  <!-- INV_STOCK_OUT_DETAIL Entry Card -->
+  <div class="so-card">
+    <div class="so-meta-grid">
+      <div class="form-field">
+        <label>Out Date <span class="req">*</span></label>
+        <input
+          type="date"
+          class="readonly-input readonly-date"
+          [value]="outDate()"
+          readonly
+          tabindex="-1"
+          title="Out Date is locked to today's date"
+        />
+      </div>
+
+      <div class="form-field">
+        <label>Request ID <span class="req">*</span></label>
+        <select *ngIf="approvedRequests().length > 0; else manualReqId" [ngModel]="requestId()" (ngModelChange)="onRequestSelected($event)">
+          <option [ngValue]="null">
+            {{ filteredApprovedRequests().length === 0 ? '— No matching approved/partial request —' : '— Select Approved / Partial Request —' }}
+          </option>
+          <option *ngFor="let req of filteredApprovedRequests()" [ngValue]="req.requestId">
+            {{ req.requestId }} · {{ req.purpose || 'Approved Request' }} [{{ req.status }}]
+          </option>
+        </select>
+        <ng-template #manualReqId>
+          <input
+            type="number"
+            min="1"
+            [ngModel]="requestId()"
+            (ngModelChange)="requestId.set($event)"
+            placeholder="e.g. 1"
+          />
+        </ng-template>
+      </div>
+
+      <div class="form-field">
+        <label>Out By (Emp Code)</label>
+        <input
+          type="number"
+          [value]="outBy() ?? ''"
+          readonly
+        />
+      </div>
+    </div>
+
+    <div class="alert error" *ngIf="formError()">{{ formError() }}</div>
+    <div class="alert success" *ngIf="successMessage()">{{ successMessage() }}</div>
+
+    <div class="so-section-head">
+      <h3>Items (From Selected Request)</h3>
+    </div>
+
+    <div class="so-table-wrap" [class.scan-dissolve]="scanPulse()">
+      <table>
+        <thead>
+          <tr>
+            <th>Item <span class="req">*</span></th>
+            <th>Stock IN ID (Optional · Auto FIFO)</th>
+            <th class="num">Quantity Out <span class="req">*</span></th>
+            <th class="num">Rate (₹) <span class="req">*</span></th>
+            <th class="num">Total Value (₹)</th>
+            <th class="center">Action</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let line of lines(); let i = index; trackBy: trackByIndex">
+            <td>
+              <select
+                class="cell-select"
+                [ngModel]="line.ITEM_ID"
+                (ngModelChange)="onItemSelected(i, $event)"
+              >
+                <option [ngValue]="null">— Select Item —</option>
+                <option *ngFor="let it of itemsCatalog()" [ngValue]="it.ITEM_ID">
+                  {{ it.ITEM_CODE }} · {{ it.ITEM_NAME }}
+                </option>
+              </select>
+            </td>
+
+            <td>
+              <select
+                class="cell-select"
+                [ngModel]="line.STOCK_IN_ID"
+                (ngModelChange)="onBatchSelected(i, $event)"
+                [disabled]="!line.ITEM_ID"
+              >
+                <option [ngValue]="null">Auto FIFO (Oldest Available)</option>
+                <option *ngFor="let b of getBatchesForItem(line.ITEM_ID)" [ngValue]="b.STOCK_IN_ID">
+                  {{ b.STOCK_IN_ID }} ({{ b.IN_DATE }} · Rem: {{ b.REMAINING_QTY }})
+                </option>
+              </select>
+            </td>
+
+            <td class="num">
+              <input
+                type="number"
+                class="cell-input num-input"
+                [ngModel]="line.QUANTITY_OUT"
+                (ngModelChange)="onQuantityChange(i, $event)"
+                (keydown)="$event.key === '.' || $event.key === ',' ? $event.preventDefault() : null"
+                min="1"
+                [max]="line.MAX_QUANTITY_OUT || null"
+                step="1"
+                [title]="line.MAX_QUANTITY_OUT ? 'Max approved remaining: ' + line.MAX_QUANTITY_OUT : 'Quantity Out'"
+              />
+              <div class="item-sub" *ngIf="line.MAX_QUANTITY_OUT > 0 || line.AVAILABLE_QTY !== null">
+                <span *ngIf="line.AVAILABLE_QTY === 0" class="out-of-stock-hint">Out of Stock (0) — remove row</span>
+                <span *ngIf="line.AVAILABLE_QTY !== 0">
+                  <ng-container *ngIf="line.AVAILABLE_QTY !== null">Avail: {{ line.AVAILABLE_QTY }}</ng-container>
+                  <ng-container *ngIf="line.AVAILABLE_QTY !== null && line.MAX_QUANTITY_OUT > 0"> · </ng-container>
+                  <ng-container *ngIf="line.MAX_QUANTITY_OUT > 0">Req Rem: {{ line.MAX_QUANTITY_OUT }}</ng-container>
+                </span>
+              </div>
+            </td>
+
+            <td class="num">
+              <input
+                type="text"
+                class="cell-input num-input readonly-input"
+                [value]="line.RATE | number:'1.2-2'"
+                readonly
+                title="Rate is determined by the selected Stock IN batch"
+              />
+            </td>
+
+            <td class="num total-cell">
+              {{ (line.TOTAL_VALUE || 0) | number:'1.2-2' }}
+            </td>
+
+            <td class="center">
+              <button
+                type="button"
+                class="remove-btn"
+                [disabled]="lines().length <= 1"
+                (click)="removeLine(i)"
+                title="Remove Row"
+              >
+                &times;
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="so-footer">
+      <div class="total-summary">
+        <span>Total Value :</span>
+        <strong>₹ {{ grandTotal() | number:'1.2-2' }}</strong>
+      </div>
+
+      <button type="button" class="btn-primary" [disabled]="submitting()" (click)="submitStockOut()">
+        {{ submitting() ? 'Issuing...' : 'Submit' }}
+      </button>
+    </div>
+  </div>
+
+  <!-- Aesthetic Dispatch Road between Item Issue & Stock OUT Records -->
+  <div
+    class="so-dispatch-lane"
+    [class.is-driving]="dispatchCount() !== null"
+    [class.is-loaded]="!!requestId() && lines().length > 0 && dispatchCount() === null"
+    aria-hidden="true"
+  >
+    <div class="so-lane-curb"></div>
+    <div class="so-lane-dashes"></div>
+
+    <div class="so-dispatch-tag">
+      <span class="so-tag-dot"></span>
+      <ng-container *ngIf="dispatchCount() as count; else parkedLabel">
+        Dispatched · {{ count }} item(s) issued
+      </ng-container>
+      <ng-template #parkedLabel>
+        {{ requestId() && lines().length > 0 ? 'Cargo Loaded · REQ ' + requestId() : 'Ready at Dispatch Bay' }}
+      </ng-template>
+    </div>
+
+    <div class="so-truck-runner">
+      <div class="so-truck-wrap">
+        <span class="so-streak s1"></span>
+        <span class="so-streak s2"></span>
+        <span class="so-dust d1"></span>
+        <span class="so-dust d2"></span>
+        <span class="so-dust d3"></span>
+        <span class="so-dust d4"></span>
+        <span class="so-dust d5"></span>
+        <svg class="so-truck-svg" viewBox="0 0 132 64" fill="none">
+          <defs>
+            <linearGradient id="soHeadlight" x1="112" y1="36" x2="132" y2="36" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fef08a" stop-opacity="0.8" />
+              <stop offset="100%" stop-color="#fef08a" stop-opacity="0" />
+            </linearGradient>
+            <linearGradient id="soCargoBody" x1="16" y1="12" x2="82" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#2563eb" />
+              <stop offset="55%" stop-color="#1d4ed8" />
+              <stop offset="100%" stop-color="#1e3a8a" />
+            </linearGradient>
+            <linearGradient id="soCabBody" x1="84" y1="20" x2="114" y2="46" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3b82f6" />
+              <stop offset="100%" stop-color="#1d4ed8" />
+            </linearGradient>
+            <linearGradient id="soGlass" x1="89" y1="22" x2="107" y2="34" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#e0f2fe" />
+              <stop offset="100%" stop-color="#7dd3fc" />
+            </linearGradient>
+          </defs>
+
+          <ellipse cx="64" cy="54" rx="50" ry="4" fill="#0f172a" opacity="0.22" />
+          <polygon class="so-beam" points="113,34 132,24 132,46 113,40" fill="url(#soHeadlight)" />
+          <rect x="13" y="37" width="3.5" height="5" rx="1.5" fill="#ef4444" />
+
+          <circle cx="9" cy="43" r="3" class="so-puff p1" />
+          <circle cx="3" cy="39" r="2.2" class="so-puff p2" />
+
+          <rect x="16" y="42" width="96" height="4.5" rx="2" fill="#0f172a" />
+          <path d="M70 13h12l4 8H70V13z" fill="#1e40af" />
+
+          <rect class="so-cargo-box" x="15" y="13" width="67" height="30" rx="4" fill="url(#soCargoBody)" stroke="rgba(255,255,255,0.24)" stroke-width="1" />
+          <rect x="19" y="17" width="59" height="22" rx="2.5" fill="rgba(255,255,255,0.08)" />
+          <line x1="34" y1="17" x2="34" y2="39" stroke="rgba(255,255,255,0.14)" stroke-width="1.2" />
+          <line x1="50" y1="17" x2="50" y2="39" stroke="rgba(255,255,255,0.14)" stroke-width="1.2" />
+          <line x1="66" y1="17" x2="66" y2="39" stroke="rgba(255,255,255,0.14)" stroke-width="1.2" />
+          <rect x="23" y="23" width="18" height="10" rx="2" fill="rgba(255,255,255,0.18)" />
+          <text x="32" y="30.5" text-anchor="middle" fill="#f8fafc" font-size="6.8" font-weight="800" font-family="Inter, sans-serif">HEG</text>
+
+          <path d="M84 20h15.5c2.2 0 4.2 1.1 5.4 2.9L113 34v10H84V20z" fill="url(#soCabBody)" stroke="rgba(255,255,255,0.24)" stroke-width="1" />
+          <path d="M88 23h10.5c1.2 0 2.3.6 3 1.6L107.5 32H88V23z" fill="url(#soGlass)" />
+          <rect x="85.5" y="26" width="2" height="6" rx="1" fill="#0f172a" />
+          <rect x="88" y="35" width="4.5" height="1.8" rx="0.9" fill="#bfdbfe" />
+          <rect x="109" y="34" width="4.5" height="4" rx="1.5" fill="#fef08a" />
+          <rect x="108" y="41" width="7" height="4.5" rx="1.5" fill="#334155" />
+
+          <g transform="translate(34, 47)">
+            <g class="so-wheel">
+              <circle cx="0" cy="0" r="8.2" fill="#0f172a" stroke="#cbd5e1" stroke-width="1.8" />
+              <circle cx="0" cy="0" r="4.2" fill="#334155" stroke="#93c5fd" stroke-width="1.2" />
+              <line x1="-4" y1="0" x2="4" y2="0" stroke="#e2e8f0" stroke-width="1.2" />
+              <line x1="0" y1="-4" x2="0" y2="4" stroke="#e2e8f0" stroke-width="1.2" />
+              <circle cx="0" cy="0" r="1.4" fill="#f8fafc" />
+            </g>
+          </g>
+
+          <g transform="translate(99, 47)">
+            <g class="so-wheel">
+              <circle cx="0" cy="0" r="8.2" fill="#0f172a" stroke="#cbd5e1" stroke-width="1.8" />
+              <circle cx="0" cy="0" r="4.2" fill="#334155" stroke="#93c5fd" stroke-width="1.2" />
+              <line x1="-4" y1="0" x2="4" y2="0" stroke="#e2e8f0" stroke-width="1.2" />
+              <line x1="0" y1="-4" x2="0" y2="4" stroke="#e2e8f0" stroke-width="1.2" />
+              <circle cx="0" cy="0" r="1.4" fill="#f8fafc" />
+            </g>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- INV_STOCK_OUT_DETAIL Records -->
+  <div class="so-card">
+    <div class="so-records-head">
+      <h3>Stock OUT Records</h3>
+      <span>{{ records().length }} records</span>
+    </div>
+
+    <div class="so-table-wrap" [class.scan-dissolve]="scanPulse()">
+      <table>
+        <thead>
+          <tr>
+            <th>Stock OUT ID</th>
+            <th>Out Date</th>
+            <th>Item</th>
+            <th>Stock IN ID</th>
+            <th>Request ID</th>
+            <th>Out By</th>
+            <th class="num">Quantity Out</th>
+            <th class="num">Rate (₹)</th>
+            <th class="num">Total Value (₹)</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          <tr *ngFor="let r of records()">
+            <td><span class="id-pill">{{ r.STOCK_OUT_ID }}</span></td>
+            <td>{{ r.OUT_DATE }}</td>
+            <td>
+              <div class="item-main">{{ r.ITEM_NAME }}</div>
+              <div class="item-sub">{{ r.ITEM_CODE }}</div>
+            </td>
+            <td><span class="batch-pill">{{ r.STOCK_IN_ID }}</span></td>
+            <td>{{ r.REQUEST_ID }}</td>
+            <td>{{ r.OUT_BY ?? '—' }}</td>
+            <td class="num"><strong>{{ r.QUANTITY_OUT }}</strong></td>
+            <td class="num">₹ {{ r.RATE | number:'1.2-2' }}</td>
+            <td class="num"><strong>₹ {{ r.TOTAL_VALUE | number:'1.2-2' }}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
