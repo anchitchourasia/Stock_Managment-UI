@@ -213,7 +213,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
     { label: 'Material Requests & Approvals', category: 'Page', route: '/material-requests' },
     { label: 'Material Returns', category: 'Page', route: '/material-returns' },
     { label: 'Audit Logs', category: 'Page', route: '/audit-logs', roles: ['ADMIN', 'APPROVER', 'AUDITOR'] },
-    { label: 'Reports & Analytics', category: 'Page', route: '/reports' }
+    { label: 'Reports & Analytics', category: 'Page', route: '/reports', roles: ['ADMIN', 'ITEMISSUER', 'ITEMRECEIVER', 'STOREKEEPER', 'AUDITOR', 'REQUESTER'] }
   ];
 
   searchResults = computed(() => {
@@ -261,7 +261,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
       ]
     },
     { name: 'Audit Logs', key: 'audit-logs', route: '/audit-logs', roles: ['ADMIN', 'APPROVER', 'AUDITOR'] },
-    { name: 'Reports', key: 'reports', route: '/reports' }
+    { name: 'Reports', key: 'reports', route: '/reports', roles: ['ADMIN', 'ITEMISSUER', 'ITEMRECEIVER', 'STOREKEEPER', 'AUDITOR', 'REQUESTER'] }
   ];
 
   visibleMenuItems = computed<MenuItem[]>(() =>

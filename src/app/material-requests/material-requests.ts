@@ -2,9 +2,10 @@ import { ChangeDetectorRef, Component, OnDestroy, OnInit, computed, inject, sign
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 import { CatalogService } from '../services/catalog.service';
+import { InventoryService } from '../services/inventory.service';
 import { RequestResponse, RequestService, RequestStatus, RequestSummary } from '../services/request.service';
 import { exportRowsToExcel } from '../shared/excel-export';
 import { SpotlightTabs, type SpotlightTabItem } from '../shared/spotlight-tabs/spotlight-tabs';
@@ -87,6 +88,7 @@ export class MaterialRequests implements OnInit, OnDestroy {
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly authService = inject(AuthService);
   private readonly catalogService = inject(CatalogService);
+  private readonly inventoryService = inject(InventoryService);
   private readonly requestService = inject(RequestService);
   private initialized = false;
 
@@ -153,6 +155,9 @@ export class MaterialRequests implements OnInit, OnDestroy {
   requests = signal<MaterialRequestHeader[]>([]);
   requestItems = signal<MaterialRequestItem[]>([]);
   history = signal<MaterialRequestHistory[]>([]);
+  issuedBatchDetails = signal<
+    Record<number, Array<{ stockInId: number; itemName: string; quantityOut: number; manualBatch?: boolean }>>
+  >({});
   statusCounts = signal<Record<string, number>>({ ALL: 0 });
 
   selectedRequestId = signal<number>(0);
@@ -347,6 +352,14 @@ export class MaterialRequests implements OnInit, OnDestroy {
     this.requestService.getRequestById(requestId).subscribe({
       next: (detail) => {
         this.applyRequestDetail(detail);
+        const hasIssued =
+          detail.status === 'ISSUED' ||
+          detail.status === 'PARTIAL' ||
+          detail.status === 'PARTIALLY_ISSUED' ||
+          (detail.history ?? []).some((h) => h.action === 'ISSUED' || h.action === 'PARTIAL_ISSUED' || h.action === 'PARTIALLY_ISSUED');
+        if (hasIssued) {
+          this.loadIssuedBatchInfo(requestId);
+        }
         this.cdr.markForCheck();
       },
       error: (err: Error) => {
@@ -354,6 +367,49 @@ export class MaterialRequests implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       }
     });
+  }
+
+  private loadIssuedBatchInfo(requestId: number): void {
+    const localMeta = this.readLocalBatchMeta(requestId);
+    if (localMeta.length > 0) {
+      this.issuedBatchDetails.update((prev) => ({ ...prev, [requestId]: localMeta }));
+    }
+
+    if (!this.canIssueStock() && !this.authService.hasRole('AUDITOR')) return;
+
+    this.inventoryService
+      .getStockOut(0, 200)
+      .pipe(catchError(() => of(null)))
+      .subscribe((page) => {
+        if (!page) return;
+        const matched = page.content.filter((r) => r.requestId === requestId);
+        if (matched.length === 0) return;
+        const manualIds = new Set(localMeta.filter((m) => m.manualBatch).map((m) => m.stockInId));
+        const merged = matched.map((r) => ({
+          stockInId: r.stockInId,
+          itemName: r.itemName,
+          quantityOut: r.quantityOut,
+          manualBatch: manualIds.has(r.stockInId)
+        }));
+        this.issuedBatchDetails.update((prev) => ({ ...prev, [requestId]: merged }));
+        this.cdr.markForCheck();
+      });
+  }
+
+  private readLocalBatchMeta(
+    requestId: number
+  ): Array<{ stockInId: number; itemName: string; quantityOut: number; manualBatch?: boolean }> {
+    try {
+      const raw = localStorage.getItem('ims_stockout_batch_meta');
+      if (!raw) return [];
+      const map = JSON.parse(raw) as Record<
+        string,
+        Array<{ stockInId: number; itemName: string; quantityOut: number; manualBatch?: boolean }>
+      >;
+      return Array.isArray(map[String(requestId)]) ? map[String(requestId)] : [];
+    } catch {
+      return [];
+    }
   }
 
   selectedRequest = computed(() => {
@@ -368,13 +424,42 @@ export class MaterialRequests implements OnInit, OnDestroy {
     this.requestItems().filter((i) => i.REQUEST_ID === this.selectedRequestId())
   );
 
-  /** Sorts request history by monotonic sequence ID so microservice clock skew never scrambles timeline order. */
-  selectedRequestHistory = computed(() =>
-    this.history()
-      .filter((h) => h.REQUEST_ID === this.selectedRequestId())
+  /** Sorts request history by monotonic sequence ID and interpolates live Stock IN batch IDs on issued entries. */
+  selectedRequestHistory = computed(() => {
+    const reqId = this.selectedRequestId();
+    const batches = this.issuedBatchDetails()[reqId] ?? [];
+    return this.history()
+      .filter((h) => h.REQUEST_ID === reqId)
       .slice()
       .sort((a, b) => a.ID - b.ID)
-  );
+      .map((h) => {
+        const isIssued =
+          h.ACTION === 'ISSUED' || h.ACTION === 'PARTIAL_ISSUED' || h.ACTION === 'PARTIALLY_ISSUED';
+        if (!isIssued) return h;
+        const isGenericFifo = !h.REMARK || /via\s+fifo/i.test(h.REMARK);
+        if (!isGenericFifo) {
+          const isBatchRemark = /batch\s*#/i.test(h.REMARK ?? '');
+          return isBatchRemark ? { ...h, ISSUE_MODE: 'batch' as const } : h;
+        }
+        if (batches.length === 0) {
+          return { ...h, ISSUE_MODE: 'fifo' as const };
+        }
+
+        const batchSummary =
+          batches.length === 1
+            ? `Batch #${batches[0].stockInId} (${batches[0].itemName} × ${batches[0].quantityOut})`
+            : batches.map((b) => `Batch #${b.stockInId} (${b.itemName} × ${b.quantityOut})`).join(', ');
+        const prefix =
+          h.ACTION === 'PARTIAL_ISSUED' || h.ACTION === 'PARTIALLY_ISSUED'
+            ? 'Stock partially issued'
+            : 'Stock issued';
+        const hasManual = batches.some((b) => b.manualBatch);
+        const remark = hasManual
+          ? `${prefix} from ${batchSummary}`
+          : `${prefix} via FIFO (${batchSummary})`;
+        return { ...h, REMARK: remark, ISSUE_MODE: (hasManual ? 'batch' : 'fifo') as 'batch' | 'fifo' };
+      });
+  });
 
   filteredRequests = computed(() => {
     const filter = this.statusFilter();

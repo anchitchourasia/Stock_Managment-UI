@@ -150,7 +150,7 @@
     </nav>
 
     <!-- Safelight Queue Card -->
-    <div class="sidebar-queue" *ngIf="!isSidebarCollapsed && !isRequesterOnly()">
+    <div class="sidebar-queue" *ngIf="!isSidebarCollapsed && !isDeptScopedOnly()">
       <div class="queue-head">
         <span>Store Queue · <b>{{ lowStockItems.length }}</b></span>
         <small>live</small>

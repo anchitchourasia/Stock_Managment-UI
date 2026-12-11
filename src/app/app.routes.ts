@@ -49,7 +49,8 @@ export const routes: Routes = [
       {
         path: 'reports',
         loadComponent: () => import('./reports/reports').then((m) => m.Reports),
-        canActivate: [roleGuard]
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN', 'ITEMISSUER', 'ITEMRECEIVER', 'STOREKEEPER', 'AUDITOR', 'REQUESTER'] }
       }
     ]
   }

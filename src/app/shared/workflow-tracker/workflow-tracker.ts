@@ -8,6 +8,7 @@ export interface TrackerHistoryItem {
   ACTION_BY_NAME?: string | null;
   ACTION_AT: string;
   REMARK: string | null;
+  ISSUE_MODE?: 'fifo' | 'batch' | null;
 }
 
 /**
@@ -114,7 +115,20 @@ export interface TrackerHistoryItem {
             </div>
             <span class="wt-time">{{ h.ACTION_AT | date:'dd-MM-yyyy · HH:mm' }}</span>
           </div>
-          <div class="wt-remark" *ngIf="h.REMARK">{{ h.REMARK }}</div>
+          <div
+            class="wt-remark"
+            *ngIf="h.REMARK"
+            [class.is-fifo]="h.ISSUE_MODE === 'fifo'"
+            [class.is-batch]="h.ISSUE_MODE === 'batch'"
+          >
+            <span
+              class="wt-issue-tag"
+              *ngIf="h.ISSUE_MODE"
+              [class.is-fifo]="h.ISSUE_MODE === 'fifo'"
+              [class.is-batch]="h.ISSUE_MODE === 'batch'"
+            >{{ h.ISSUE_MODE === 'fifo' ? 'Auto FIFO' : 'Selected Batch' }}</span>
+            <span>{{ h.REMARK }}</span>
+          </div>
         </div>
       </div>
 
@@ -707,6 +721,62 @@ export interface TrackerHistoryItem {
         background: rgba(15, 23, 42, 0.7);
         border-left-color: rgba(96, 165, 250, 0.55);
         color: #cbd5e1;
+      }
+
+      /* Theme-matched FIFO vs Selected Batch distinction */
+      .wt-remark.is-fifo,
+      .wt-remark.is-batch {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .wt-remark.is-fifo {
+        border-left-color: #10b981;
+      }
+      .wt-remark.is-batch {
+        border-left-color: #6366f1;
+      }
+      .wt-issue-tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        flex-shrink: 0;
+      }
+      .wt-issue-tag.is-fifo {
+        background: rgba(16, 185, 129, 0.14);
+        color: #047857;
+        border: 1px solid rgba(16, 185, 129, 0.32);
+      }
+      .wt-issue-tag.is-batch {
+        background: rgba(99, 102, 241, 0.13);
+        color: #4338ca;
+        border: 1px solid rgba(99, 102, 241, 0.32);
+      }
+      :host-context(:root[data-theme='dark']) .wt-remark.is-fifo {
+        border-left-color: rgba(52, 211, 153, 0.72);
+        background: rgba(6, 78, 59, 0.22);
+        color: #d1fae5;
+      }
+      :host-context(:root[data-theme='dark']) .wt-remark.is-batch {
+        border-left-color: rgba(129, 140, 248, 0.75);
+        background: rgba(49, 46, 129, 0.24);
+        color: #e0e7ff;
+      }
+      :host-context(:root[data-theme='dark']) .wt-issue-tag.is-fifo {
+        background: rgba(16, 185, 129, 0.18);
+        color: #6ee7b7;
+        border-color: rgba(52, 211, 153, 0.38);
+      }
+      :host-context(:root[data-theme='dark']) .wt-issue-tag.is-batch {
+        background: rgba(99, 102, 241, 0.22);
+        color: #a5b4fc;
+        border-color: rgba(129, 140, 248, 0.42);
       }
 
       @media (max-width: 560px) {

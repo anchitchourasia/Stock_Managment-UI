@@ -1,3 +1,5 @@
+import { drawCollarAndStar, drawProjectedHead } from '../cat-roam/cat-art';
+import { ROAM } from '../cat-roam/config';
 import { clamp, eo, lerp, seg } from './ease';
 import type { Theme } from './theme';
 
@@ -16,55 +18,41 @@ export interface CatGeom {
   s: number;
 }
 
-function ear(c: CanvasRenderingContext2D, sx: -1 | 1, rot: number) {
-  c.save();
-  c.translate(sx * 11, -8);
-  c.rotate(rot * sx);
-  c.beginPath();
-  c.moveTo(-sx * 2, 2);
-  c.lineTo(0, -14);
-  c.lineTo(sx * 8, 0);
-  c.closePath();
-  c.fill();
-  c.restore();
-}
-
-/** Front-facing head peeking over the pod's top edge. Drawn on the UNDER canvas (behind the glass). */
+/** Front-facing head (yaw = 0) peeking over the pod's top edge using the unified cat-art rig. */
 export function drawPeekCat(c: CanvasRenderingContext2D, p: PeekPose, th: Theme, g: CatGeom) {
   if (p.rise <= 0.001) return;
-  const hy = g.top + 24 * g.s - p.rise * 30 * g.s; // rise 0 hidden, 0.2 ears, 1 peeking
+  const hy = g.top + 22 * g.s - p.rise * 28 * g.s; // rise 0 hidden, 0.2 ears, 1 peeking
+  const headScale = ROAM.SCALE * (g.s / 0.7);
   c.save();
   c.translate(g.x, hy);
   c.rotate(p.tilt);
-  c.scale(g.s, g.s);
-  c.fillStyle = th.fur;
-  c.lineJoin = 'round';
+  c.scale(headScale, headScale);
   if (th.edge) {
     c.shadowColor = th.edge;
-    c.shadowBlur = 3 / g.s;
+    c.shadowBlur = 3 / headScale;
   }
-  ear(c, -1, 0);
-  ear(c, 1, p.flick * 0.45);
-  c.beginPath();
-  c.ellipse(0, 0, 15, 12.5, 0, 0, Math.PI * 2);
-  c.fill();
-  c.shadowBlur = 0;
-  c.fillStyle = th.eye;
-  const lx = (p.lookX ?? 0) * 1.4;
-  const ly = (p.lookY ?? 0) * 0.9;
-  c.beginPath();
-  c.ellipse(-6 + lx, 1 + ly, 2.1, 2.9 * p.blink, 0, 0, 7);
-  c.fill();
-  c.beginPath();
-  c.ellipse(6 + lx, 1 + ly, 2.1, 2.9 * p.blink, 0, 0, 7);
-  c.fill();
-  if (p.blink > 0.4) {
-    c.fillStyle = th.eyeHighlight;
-    c.beginPath();
-    c.arc(-6.6 + lx * 1.15, 0.1 + ly * 1.15, 0.85, 0, 7);
-    c.arc(5.4 + lx * 1.15, 0.1 + ly * 1.15, 0.85, 0, 7);
-    c.fill();
+
+  // Show collar top edge & star tip when the cat rises fully
+  if (p.rise > 0.75) {
+    c.save();
+    c.globalAlpha = clamp((p.rise - 0.75) / 0.25);
+    drawCollarAndStar(c, 0, 17, 0, 0, th.cat, 1);
+    c.restore();
   }
+
+  drawProjectedHead(
+    c,
+    0,
+    0,
+    {
+      yaw: 0,
+      earFlick: p.flick,
+      blink: p.blink,
+      lookX: p.lookX,
+      lookY: p.lookY,
+    },
+    th.cat
+  );
   c.restore();
 }
 

@@ -605,9 +605,15 @@ export class StockOut implements OnInit, OnDestroy {
       }))
     };
 
+    const reqId = Number(this.requestId());
+    const manualByItem = new Map<number, boolean>(
+      currentLines.map((l) => [Number(l.ITEM_ID), Boolean(l.STOCK_IN_ID)])
+    );
+
     this.submitting.set(true);
     this.inventoryService.issueStock(payload).subscribe({
       next: (created) => {
+        this.saveIssuedBatchMeta(reqId, created, manualByItem);
         this.submitting.set(false);
         this.successMessage.set(`${created.length} Stock OUT line(s) issued successfully.`);
         this.triggerDispatchTruck(created.length);
@@ -618,6 +624,35 @@ export class StockOut implements OnInit, OnDestroy {
         this.formError.set(err.message || 'Failed to issue stock.');
       }
     });
+  }
+
+  private saveIssuedBatchMeta(
+    requestId: number,
+    created: StockOutResponse[],
+    manualByItem: Map<number, boolean>
+  ): void {
+    try {
+      const raw = localStorage.getItem('ims_stockout_batch_meta');
+      const map: Record<
+        string,
+        Array<{ stockInId: number; itemName: string; quantityOut: number; manualBatch: boolean }>
+      > = raw ? JSON.parse(raw) : {};
+      const entries = created.map((c) => ({
+        stockInId: c.stockInId,
+        itemName: c.itemName,
+        quantityOut: c.quantityOut,
+        manualBatch: manualByItem.get(c.itemId) ?? false
+      }));
+      const prev = Array.isArray(map[String(requestId)]) ? map[String(requestId)] : [];
+      map[String(requestId)] = [...prev, ...entries];
+      const keys = Object.keys(map);
+      if (keys.length > 100) {
+        delete map[keys[0]];
+      }
+      localStorage.setItem('ims_stockout_batch_meta', JSON.stringify(map));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
   }
 
   private mapRecord(r: StockOutResponse): StockOutRecord {

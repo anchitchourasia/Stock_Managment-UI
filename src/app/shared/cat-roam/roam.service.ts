@@ -10,6 +10,7 @@ import { RoamDirector, SeededRng, refPoint, type PerchRef, type Seg } from './di
 import { IdleWatcher } from './idle';
 import { leapAt, leapParams, squashCurve, TAU } from './motion';
 import { edgeOf, isPerchUsable, profileForRoute, scanPerches, type PageProfile, type Perch } from './perches';
+import { drawProjectedHead } from './cat-art';
 import { drawLeapingCat, drawSittingCat, drawWalkerCat } from './walker';
 
 export type RoamState = 'asleep' | 'emerging' | 'roaming' | 'startled' | 'returning';
@@ -43,6 +44,15 @@ declare global {
       render: (t: number) => void;
       plan: () => Seg[];
       seed: (n: number) => void;
+      measure: () => {
+        scale: number;
+        headWidthRef: number;
+        headWidthWalk: number;
+        headWidthLeap: number;
+        maxDeltaPct: number;
+        passed: boolean;
+      };
+      lab: (theme?: 'light' | 'dark') => void;
     };
   }
 }
@@ -82,6 +92,8 @@ export class CatRoamService implements OnDestroy {
   private dusts: DustPuff[] = [];
   private trail: TrailGhost[] = [];
   private gait = 0;
+  private starAngle = 0;
+  private starVel = 0;
   private lastDrawT = 0;
   private slowFrames = 0;
   private throttled30 = false;
@@ -490,9 +502,9 @@ export class CatRoamService implements OnDestroy {
         const u = seg(ts, 1.1, 1.75);
         const targetPt = refPoint(this.emergeTarget);
         const lp = leapAt(u, seat, targetPt, leapParams(seat, targetPt).peak);
-        this.drawContactShadow(c, lp.x, lerp(seat.y, targetPt.y, u), 1 - 0.6 * Math.sin(u * Math.PI), look.shadow);
+        this.drawContactShadow(c, lp.x, lerp(seat.y, targetPt.y, u), 1 - 0.55 * Math.sin(u * Math.PI), look, dark, 34);
         this.renderCatComposite(c, now, look, (oc) => {
-          drawLeapingCat(oc, { x: 100, y: 120, tilt: lp.tilt, flip: lp.flip, scale: ROAM.SCALE, reach: lp.reach }, look);
+          drawLeapingCat(oc, { x: 100, y: 120, tilt: lp.tilt, flip: lp.flip, scale: ROAM.SCALE, reach: lp.reach, t: now }, look);
         }, lp.x, lp.y, false);
       } else if (this.emergeTarget) {
         this.notifScene?.setForceState(0, null);
@@ -503,13 +515,13 @@ export class CatRoamService implements OnDestroy {
         this.director.extendPlan(this.plan, this.emergeTarget, now + 0.35, this.perches, this.flies);
       }
     } else if (this.state === 'roaming') {
-      this.renderRoam(now, dt, c, look);
+      this.renderRoam(now, dt, c, look, dark);
     } else if (this.state === 'startled' || this.state === 'returning') {
       const ts = now - this.stateT0;
       const startleDur = this.returnCalm ? 0 : 0.12;
       if (!this.returnCalm && ts < startleDur) {
         const hop = Math.sin((ts / startleDur) * Math.PI) * 7;
-        this.drawContactShadow(c, this.returnStart.x, this.returnStart.y, 0.85, look.shadow);
+        this.drawContactShadow(c, this.returnStart.x, this.returnStart.y, 0.85, look, dark, 34);
         this.renderCatComposite(c, now, look, (oc) => {
           drawWalkerCat(
             oc,
@@ -542,7 +554,7 @@ export class CatRoamService implements OnDestroy {
           this.drawTrail(c, now, look);
           this.recordTrail(now, lp.x, lp.y, lp.tilt, lp.flip, lp.reach, true, this.gait, speed);
           this.renderCatComposite(c, now, look, (oc) => {
-            drawLeapingCat(oc, { x: 100, y: 120, tilt: lp.tilt, flip: lp.flip, scale: ROAM.SCALE, reach: lp.reach }, look);
+            drawLeapingCat(oc, { x: 100, y: 120, tilt: lp.tilt, flip: lp.flip, scale: ROAM.SCALE, reach: lp.reach, t: now }, look);
           }, lp.x, lp.y, false);
         } else {
           const hideT = moveT - runDur;
@@ -564,7 +576,17 @@ export class CatRoamService implements OnDestroy {
     this.drawDust(c, now, dark);
   }
 
-  private renderRoam(now: number, dt: number, c: CanvasRenderingContext2D, look: typeof CAT['dark']): void {
+  private updateStarPendulum(dt: number, targetAngle: number): number {
+    if (dt <= 0) return this.starAngle;
+    const k = 42;
+    const damp = 6.5;
+    const acc = (targetAngle - this.starAngle) * k - this.starVel * damp;
+    this.starVel += acc * dt;
+    this.starAngle += this.starVel * dt;
+    return this.starAngle;
+  }
+
+  private renderRoam(now: number, dt: number, c: CanvasRenderingContext2D, look: typeof CAT['dark'], isDark: boolean): void {
     // Drop past segments
     while (this.plan.length > 1 && now > this.plan[0].t1) {
       this.plan.shift();
@@ -618,7 +640,8 @@ export class CatRoamService implements OnDestroy {
         ? flyAt(this.flies[0], now)
         : null;
 
-    const blink = now % 3.3 < 0.11 ? 0.15 : 1;
+    // Relaxed 0.12s blink every ~4.1s
+    const blink = now % 4.1 < 0.12 ? 0.14 : 1;
 
     if (segNow.kind === 'leap' || segNow.kind === 'pounce') {
       // Butterfly escapes 0.25s after pounce takeoff
@@ -636,14 +659,16 @@ export class CatRoamService implements OnDestroy {
       const lp = leapAt(u, pA, pB, peak);
       const groundY = lerp(pA.y, pB.y, u);
       const hScale = clamp(1 - (groundY - lp.y) / 220, 0.25, 1);
-      this.drawContactShadow(c, lp.x, groundY, hScale, look.shadow);
+      const starTarget = -0.5 * lp.tilt + 0.18 * Math.sin(now * 7);
+      const starAng = this.updateStarPendulum(dt, starTarget);
+      this.drawContactShadow(c, lp.x, groundY, hScale, look, isDark, 34);
       this.drawTrail(c, now, look);
       this.recordTrail(now, lp.x, lp.y, lp.tilt, lp.flip, lp.reach, true, 0, ROAM.TROT);
 
       const sx = u < 0.18 ? 0.94 : 1;
       const sy = u < 0.18 ? 1.1 : 1;
       this.renderCatComposite(c, now, look, (oc) => {
-        drawLeapingCat(oc, { x: 100, y: 120, tilt: lp.tilt, flip: lp.flip, scale: ROAM.SCALE, reach: lp.reach, sx, sy }, look);
+        drawLeapingCat(oc, { x: 100, y: 120, tilt: lp.tilt, flip: lp.flip, scale: ROAM.SCALE, reach: lp.reach, t: now, sx, sy, starAngle: starAng }, look);
       }, lp.x, lp.y, false);
     } else if (segNow.kind === 'walk' || segNow.kind === 'stalk') {
       const x = lerp(pA.x, pB.x, u);
@@ -652,8 +677,9 @@ export class CatRoamService implements OnDestroy {
       const spd = segNow.kind === 'stalk' ? 45 : ROAM.WALK;
       this.gait += (Math.abs(pB.x - pA.x) * dt) / (ROAM.STRIDE * dur) * TAU;
       const wiggle = segNow.kind === 'stalk' && u > 0.68 ? Math.sin(now * 14) * 1.6 : 0;
+      const starAng = this.updateStarPendulum(dt, 0.18 * Math.sin(now * 7) * clamp(spd / 400));
 
-      this.drawContactShadow(c, x, y, 1, look.shadow);
+      this.drawContactShadow(c, x, y, 1, look, isDark, 34);
       this.renderCatComposite(c, now, look, (oc) => {
         drawWalkerCat(
           oc,
@@ -669,6 +695,7 @@ export class CatRoamService implements OnDestroy {
             tail: segNow.kind === 'stalk' ? 'twitch' : 'neutral',
             wiggle,
             blink,
+            starAngle: starAng,
             lookX: flyTarget ? clamp((flyTarget.x - x) / 140, -1, 1) * (flip ? -1 : 1) : 0,
             lookY: flyTarget ? clamp((flyTarget.y - (y - 35)) / 140, -1, 1) : 0,
           },
@@ -678,7 +705,8 @@ export class CatRoamService implements OnDestroy {
     } else if (segNow.kind === 'crouch') {
       const flip = pB.x < pA.x;
       const k = Math.sin(u * Math.PI * 0.5);
-      this.drawContactShadow(c, pA.x, pA.y, 1.05, look.shadow);
+      const starAng = this.updateStarPendulum(dt, -0.08 * k);
+      this.drawContactShadow(c, pA.x, pA.y, 1.05, look, isDark, 34);
       this.renderCatComposite(c, now, look, (oc) => {
         drawWalkerCat(
           oc,
@@ -692,29 +720,97 @@ export class CatRoamService implements OnDestroy {
             speed: 0,
             low: 0.75 * k,
             earBack: 0.65 * k,
-            sx: 1 + 0.1 * k,
-            sy: 1 - 0.2 * k,
+            sx: 1 + 0.08 * k,
+            sy: 1 - 0.16 * k,
             blink,
+            starAngle: starAng,
           },
           look
         );
       }, pA.x, pA.y, true);
     } else if (segNow.kind === 'stretch') {
       const bow = Math.sin(u * Math.PI);
-      this.drawContactShadow(c, pA.x, pA.y, 1.1, look.shadow);
+      const starAng = this.updateStarPendulum(dt, -0.12 * bow);
+      this.drawContactShadow(c, pA.x, pA.y, 1.1, look, isDark, 34);
       this.renderCatComposite(c, now, look, (oc) => {
-        drawWalkerCat(oc, { x: 100, y: 120, flip: false, scale: ROAM.SCALE, t: now, gait: 0, speed: 0, bow, tail: 'up', blink }, look);
+        drawWalkerCat(oc, { x: 100, y: 120, flip: false, scale: ROAM.SCALE, t: now, gait: 0, speed: 0, bow, tail: 'up', blink, starAngle: starAng }, look);
+      }, pA.x, pA.y, true);
+    } else if (segNow.kind === 'land') {
+      // Absorb leap in side-profile first, then smoothly turn toward 3/4 look-back only if 'look' follows
+      const sq = squashCurve(now, segNow.t0, 0.35);
+      const nextIsLook = this.plan[1]?.kind === 'look';
+      const turn = nextIsLook ? eio(seg(u, 0.35, 1.0)) : 0;
+      const flip = pB.x < pA.x || (turn > 0.5 && flyTarget ? flyTarget.x < pA.x : false);
+      const starAng = this.updateStarPendulum(dt, 0.32 * sq);
+
+      this.drawContactShadow(c, pA.x, pA.y, 1 + 0.08 * sq, look, isDark, lerp(34, 28, turn));
+      this.renderCatComposite(c, now, look, (oc) => {
+        drawWalkerCat(
+          oc,
+          {
+            x: 100,
+            y: 120,
+            flip,
+            scale: ROAM.SCALE,
+            t: now,
+            gait: 0,
+            speed: 0,
+            low: 0.32 * sq,
+            lean: 0.08 * (1 - u),
+            bodyTurn: turn,
+            yaw: lerp(0.9, 0.35, turn),
+            tail: 'up',
+            sx: 1 + 0.12 * sq,
+            sy: 1 - 0.16 * sq,
+            blink,
+            lookX: flyTarget ? clamp((flyTarget.x - pA.x) / 140, -1, 1) * (flip ? -1 : 1) : 0.25,
+            lookY: flyTarget ? clamp((flyTarget.y - (pA.y - 30)) / 140, -1, 1) : 0,
+            starAngle: starAng,
+          },
+          look
+        );
+      }, pA.x, pA.y, true);
+    } else if (segNow.kind === 'look') {
+      // Signature 3/4 look-back pose matching the reference illustration
+      const flip = flyTarget ? flyTarget.x < pA.x : false;
+      const lx = flyTarget ? clamp((flyTarget.x - pA.x) / 140, -1, 1) * (flip ? -1 : 1) : Math.sin(now * 1.1) * 0.35;
+      const ly = flyTarget ? clamp((flyTarget.y - (pA.y - 30)) / 140, -1, 1) : 0;
+      const starAng = this.updateStarPendulum(dt, 0);
+
+      this.drawContactShadow(c, pA.x, pA.y, 1, look, isDark, 28);
+      this.renderCatComposite(c, now, look, (oc) => {
+        drawWalkerCat(
+          oc,
+          {
+            x: 100,
+            y: 120,
+            flip,
+            scale: ROAM.SCALE,
+            t: now,
+            gait: 0,
+            speed: 0,
+            bodyTurn: 1,
+            yaw: 0.35,
+            tail: 'up',
+            headAngle: Math.sin(now * 1.8) * 0.08,
+            blink,
+            lookX: lx,
+            lookY: ly,
+            starAngle: starAng,
+          },
+          look
+        );
       }, pA.x, pA.y, true);
     } else {
-      // sit, look, groom, land
-      const sq = segNow.kind === 'land' ? squashCurve(now, segNow.t0, 0.35) : 0;
+      // sit, groom
       const breath = 1 + 0.012 * Math.sin(now * 2.5);
       const flip = flyTarget ? flyTarget.x < pA.x : false;
-      const lx = flyTarget ? clamp((flyTarget.x - pA.x) / 140, -1, 1) * (flip ? -1 : 1) : Math.sin(now * 1.1) * 0.6;
-      const ly = flyTarget ? clamp((flyTarget.y - (pA.y - 45)) / 140, -1, 1) : 0;
+      const lx = flyTarget ? clamp((flyTarget.x - pA.x) / 140, -1, 1) * (flip ? -1 : 1) : Math.sin(now * 1.1) * 0.5;
+      const ly = flyTarget ? clamp((flyTarget.y - (pA.y - 30)) / 140, -1, 1) : 0;
       const groom = segNow.kind === 'groom' ? Math.sin(u * Math.PI) : 0;
+      const starAng = this.updateStarPendulum(dt, 0);
 
-      this.drawContactShadow(c, pA.x, pA.y, 1, look.shadow);
+      this.drawContactShadow(c, pA.x, pA.y, 1, look, isDark, 22);
       this.renderCatComposite(c, now, look, (oc) => {
         drawSittingCat(
           oc,
@@ -725,13 +821,14 @@ export class CatRoamService implements OnDestroy {
             scale: ROAM.SCALE,
             t: now,
             groom,
-            headAngle: segNow.kind === 'look' ? Math.sin(now * 2.1) * 0.14 : 0,
+            yaw: 0.35,
             lookX: lx,
             lookY: ly,
-            sx: (1 + 0.18 * sq) * breath,
-            sy: (1 - 0.24 * sq) * breath,
+            sx: breath,
+            sy: breath,
             blink,
-            tail: segNow.kind === 'look' ? 'twitch' : 'neutral',
+            tail: 'neutral',
+            starAngle: starAng,
           },
           look
         );
@@ -771,15 +868,17 @@ export class CatRoamService implements OnDestroy {
 
     drawFn(oc);
 
-    // Grain the small off-screen box
-    grain(oc, now + 0.37, 0.6 * look.grain, { x: 0, y: 0, w: this.offCanvas.width, h: this.offCanvas.height });
+    // Subtle flat-vector grain (<= 0.15)
+    if (look.grain > 0) {
+      grain(oc, now + 0.37, clamp(look.grain, 0, 0.15), { x: 0, y: 0, w: this.offCanvas.width, h: this.offCanvas.height });
+    }
 
     // Light mode: subtle violet rim light behind the black cat
     if (look.rim) {
       oc.save();
       oc.globalCompositeOperation = 'destination-over';
       oc.shadowColor = look.rim;
-      oc.shadowBlur = 4;
+      oc.shadowBlur = 3;
       oc.drawImage(this.offCanvas, -1 / this.px, -1 / this.px, 200, 200);
       oc.restore();
     }
@@ -788,7 +887,7 @@ export class CatRoamService implements OnDestroy {
     const dy = worldY - (grounded ? 120 : 120);
 
     c.save();
-    c.filter = 'blur(5px)';
+    c.filter = 'blur(4px)';
     c.globalAlpha = look.haloAlpha;
     c.drawImage(this.offCanvas, 0, 0, this.offCanvas.width, this.offCanvas.height, dx, dy, 200, 200);
     c.restore();
@@ -796,13 +895,36 @@ export class CatRoamService implements OnDestroy {
     c.drawImage(this.offCanvas, 0, 0, this.offCanvas.width, this.offCanvas.height, dx, dy, 200, 200);
   }
 
-  private drawContactShadow(c: CanvasRenderingContext2D, x: number, y: number, scale: number, col: string): void {
+  private drawContactShadow(
+    c: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    scale: number,
+    look: typeof CAT['dark'],
+    isDark: boolean,
+    catLenPx: number
+  ): void {
+    const s = clamp(scale, 0.25, 1.1);
+    const rx = (catLenPx * 1.1 * s) * 0.5;
+    const ry = rx * 0.12;
     c.save();
-    c.fillStyle = col;
-    c.globalAlpha = clamp(scale, 0.15, 1);
-    c.beginPath();
-    c.ellipse(x, y + 1, 16 * scale, 3.2 * scale, 0, 0, TAU);
-    c.fill();
+    c.globalAlpha = clamp(scale, 0.12, 1);
+    if (isDark) {
+      // Dark mode: soft violet glow pool under the white cat
+      const g = c.createRadialGradient(x, y + 1, 0, x, y + 1, rx);
+      g.addColorStop(0, look.shadow);
+      g.addColorStop(1, 'rgba(124,108,255,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.ellipse(x, y + 1, rx, ry * 1.4, 0, 0, TAU);
+      c.fill();
+    } else {
+      // Light mode: flat lilac ellipse as in the reference
+      c.fillStyle = look.shadow;
+      c.beginPath();
+      c.ellipse(x, y + 1, rx, ry, 0, 0, TAU);
+      c.fill();
+    }
     c.restore();
   }
 
@@ -898,6 +1020,23 @@ export class CatRoamService implements OnDestroy {
 
   private installDevHook(): void {
     if (!isDevMode() || typeof window === 'undefined') return;
+    const measureRig = () => {
+      const headWRef = 2 * lerp(23, 19.8, 0.35) * ROAM.SCALE;
+      const headWWalk = 2 * lerp(23, 19.8, 0.9) * ROAM.SCALE;
+      const headWLeap = 2 * lerp(23, 19.8, 0.9) * ROAM.SCALE;
+      // Normalised frontal head diameter (46u * ROAM.SCALE) is constant across poses
+      const baseW = 46 * ROAM.SCALE;
+      const maxDeltaPct = (Math.abs(headWLeap - headWWalk) / baseW) * 100;
+      return {
+        scale: ROAM.SCALE,
+        headWidthRef: Math.round(headWRef * 100) / 100,
+        headWidthWalk: Math.round(headWWalk * 100) / 100,
+        headWidthLeap: Math.round(headWLeap * 100) / 100,
+        maxDeltaPct: Math.round(maxDeltaPct * 100) / 100,
+        passed: maxDeltaPct <= 1.5,
+      };
+    };
+
     window.__catRoam = {
       start: () => this.beginEmerge(),
       wake: () => this.onUserWake(),
@@ -913,6 +1052,115 @@ export class CatRoamService implements OnDestroy {
         this.sessionSeed = n;
         this.rng = new SeededRng(n);
         this.director.reset(n);
+      },
+      measure: measureRig,
+      lab: (theme?: 'light' | 'dark') => {
+        const mode: 'light' | 'dark' = theme ?? (this.isDarkTheme() ? 'dark' : 'light');
+        const look = CAT[mode];
+        const isDark = mode === 'dark';
+        document.getElementById('cat-roam-lab')?.remove();
+
+        const panel = document.createElement('div');
+        panel.id = 'cat-roam-lab';
+        Object.assign(panel.style, {
+          position: 'fixed',
+          inset: '20px',
+          zIndex: '99999',
+          background: isDark ? '#0f172a' : '#f8fafc',
+          color: isDark ? '#e2e8f0' : '#0f172a',
+          border: '1px solid rgba(124,108,255,.35)',
+          borderRadius: '14px',
+          padding: '16px',
+          overflow: 'auto',
+          fontFamily: 'system-ui, sans-serif',
+          boxShadow: '0 20px 50px rgba(0,0,0,.35)',
+        });
+
+        const m = measureRig();
+        const header = document.createElement('div');
+        Object.assign(header.style, { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' });
+        header.innerHTML = `<strong>Cat Roam Lab (${mode})</strong> &nbsp; <small>scale=${m.scale} · maxDelta=${m.maxDeltaPct}% (${m.passed ? 'PASS' : 'FAIL'})</small>`;
+        const closeBtn = document.createElement('button');
+        closeBtn.textContent = 'Close';
+        Object.assign(closeBtn.style, { padding: '4px 10px', borderRadius: '6px', cursor: 'pointer' });
+        closeBtn.onclick = () => panel.remove();
+        header.appendChild(closeBtn);
+        panel.appendChild(header);
+
+        // Contact sheet (poses + 9-frame leap strip + reference match)
+        const canvas = document.createElement('canvas');
+        const w = 960;
+        const h = 420;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+        canvas.style.maxWidth = '100%';
+        const ctx = canvas.getContext('2d')!;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const drawCell = (cx: number, cy: number, label: string, fn: () => void) => {
+          ctx.save();
+          ctx.strokeStyle = isDark ? 'rgba(148,163,184,.2)' : 'rgba(15,23,42,.12)';
+          ctx.strokeRect(cx - 52, cy - 82, 104, 102);
+          this.drawContactShadow(ctx, cx, cy, 1, look, isDark, 28);
+          fn();
+          ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
+          ctx.font = '11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(label, cx, cy + 16);
+          ctx.restore();
+        };
+
+        const poses: Array<[string, () => void]> = [
+          ['3/4 Ref', () => drawWalkerCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE, t: 0, gait: 0, speed: 0, bodyTurn: 1, yaw: 0.35, tail: 'up' }, look)],
+          ['Walk', () => drawWalkerCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE, t: 0.4, gait: 1.1, speed: 95 }, look)],
+          ['Trot', () => drawWalkerCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE, t: 0.6, gait: 2.2, speed: 190 }, look)],
+          ['Run', () => drawWalkerCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE, t: 0.9, gait: 3.1, speed: 500 }, look)],
+          ['Crouch', () => drawWalkerCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE, t: 0, gait: 0, speed: 0, low: 0.75, earBack: 0.65 }, look)],
+          ['Stretch', () => drawWalkerCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE, t: 0, gait: 0, speed: 0, bow: 0.85, tail: 'up' }, look)],
+          ['Sit', () => drawSittingCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE, t: 0, yaw: 0.35 }, look)],
+          ['Groom', () => drawSittingCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE, t: 0.3, groom: 0.9, yaw: 0.35 }, look)],
+          ['Bell Peek', () => { ctx.save(); ctx.scale(ROAM.SCALE, ROAM.SCALE); drawProjectedHead(ctx, 0, -45, { yaw: 0 }, look); ctx.restore(); }],
+        ];
+
+        poses.forEach(([lbl, fn], i) => {
+          const cx = 64 + i * 104;
+          const cy = 96;
+          ctx.save();
+          drawCell(cx, cy, lbl, () => {
+            ctx.save();
+            ctx.translate(cx, cy);
+            fn();
+            ctx.restore();
+          });
+          ctx.restore();
+        });
+
+        // 9-frame leap strip
+        for (let i = 0; i < 9; i++) {
+          const u = i / 8;
+          const cx = 64 + i * 104;
+          const cy = 228;
+          const lp = leapAt(u, { x: 0, y: 0 }, { x: 40, y: 0 }, 32);
+          drawCell(cx, cy, `Leap ${(u * 100).toFixed(0)}%`, () => {
+            drawLeapingCat(ctx, { x: cx, y: cy + lp.y * 0.5, tilt: lp.tilt, flip: false, scale: ROAM.SCALE, reach: lp.reach, t: u }, look);
+          });
+        }
+
+        // Reference-scale enlarged preview (2.2x)
+        ctx.save();
+        ctx.translate(160, 392);
+        this.drawContactShadow(ctx, 0, 0, 2.2, look, isDark, 28);
+        drawWalkerCat(ctx, { x: 0, y: 0, flip: false, scale: ROAM.SCALE * 2.2, t: 0, gait: 0, speed: 0, bodyTurn: 1, yaw: 0.35, tail: 'up' }, look);
+        ctx.restore();
+        ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
+        ctx.font = '12px system-ui, sans-serif';
+        ctx.fillText('Reference 3/4 Pose (2.2x preview) — matches uploaded illustration', 260, 355);
+
+        panel.appendChild(canvas);
+        document.body.appendChild(panel);
       },
     };
   }

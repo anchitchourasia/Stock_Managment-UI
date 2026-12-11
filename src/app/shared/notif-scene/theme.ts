@@ -1,6 +1,9 @@
+import { CAT_STYLE, type CatLook } from '../cat-roam/config';
+
 export type ThemeKey = 'dark' | 'light';
 
 export interface Theme {
+  cat: CatLook;
   fur: string;
   eye: string;
   eyeHighlight: string;
@@ -18,10 +21,11 @@ export interface Theme {
 
 export const THEMES: Record<ThemeKey, Theme> = {
   dark: {
-    fur: '#f3f1ff',
-    eye: '#120f2a',
-    eyeHighlight: '#fbbf24',
-    halo: '#f3f1ff',
+    cat: CAT_STYLE.dark,
+    fur: CAT_STYLE.dark.fur,
+    eye: CAT_STYLE.dark.iris,
+    eyeHighlight: CAT_STYLE.dark.highlight,
+    halo: CAT_STYLE.dark.halo,
     haloAlpha: 0.55,
     edge: null,
     glowMul: 1,
@@ -32,12 +36,13 @@ export const THEMES: Record<ThemeKey, Theme> = {
     spark: '#ffffff',
   },
   light: {
-    fur: '#18182b',
-    eye: '#fbbf24',
-    eyeHighlight: '#fffbeb',
-    halo: '#7c6cff',
+    cat: CAT_STYLE.light,
+    fur: CAT_STYLE.light.fur,
+    eye: CAT_STYLE.light.iris,
+    eyeHighlight: CAT_STYLE.light.highlight,
+    halo: CAT_STYLE.light.halo,
     haloAlpha: 0.26,
-    edge: null,
+    edge: CAT_STYLE.light.rim,
     glowMul: 0.75,
     grain: 0.7,
     sheetFill: '#ffffff',
