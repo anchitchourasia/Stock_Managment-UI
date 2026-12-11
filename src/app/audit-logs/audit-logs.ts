@@ -33,23 +33,33 @@ export class AuditLogs implements OnInit {
   private readonly auditService = inject(AuditService);
 
   readonly actionTypes = [
-    'INSERT',
-    'UPDATE',
-    'HOD_CONFIRMED',
+    'SUBMITTED',
+    'DRAFT',
+    'MODIFY_REQUESTED',
+    'RESUBMITTED',
+    'HOD_APPROVED',
     'HOD_MODIFIED',
-    'APPROVE',
-    'REJECT',
-    'QR_STOCK_IN',
-    'QR_ISSUE',
-    'QR_RETURN'
+    'APPROVED',
+    'PARTIAL_ISSUED',
+    'ISSUED',
+    'REJECTED',
+    'CANCELLED',
+    'RECEIVED',
+    'STOCK_IN',
+    'STOCK_OUT',
+    'INSERT',
+    'UPDATE'
   ];
   readonly tableNames = [
+    'INV_CATEGORY_MASTER',
+    'INV_SUB_CATEGORY_GROUPS',
     'INV_ITEM_MASTER',
     'INV_STOCK_IN_DETAIL',
     'INV_STOCK_OUT_DETAIL',
     'INV_MATERIAL_REQUESTS',
     'INV_MATERIAL_RETURNS'
   ];
+  readonly pageSizeOptions = [50, 100, 200, 500];
 
   logs = signal<InvAuditLog[]>([]);
   loading = signal(false);
@@ -60,7 +70,29 @@ export class AuditLogs implements OnInit {
   selectedActionType = signal('ALL');
   selectedTableName = signal('ALL');
   userIdFilter = signal('');
+  recordIdFilter = signal('');
+  currentPage = signal(0);
+  pageSize = signal(100);
+  totalElements = signal(0);
+  totalPages = signal(1);
+  isLastPage = signal(true);
   selectedLog = signal<InvAuditLog | null>(null);
+
+  availableActionTypes = computed(() => {
+    const merged = new Set(this.actionTypes);
+    for (const log of this.logs()) {
+      if (log.ACTION_TYPE) merged.add(log.ACTION_TYPE);
+    }
+    return Array.from(merged);
+  });
+
+  availableTableNames = computed(() => {
+    const merged = new Set(this.tableNames);
+    for (const log of this.logs()) {
+      if (log.TABLE_NAME) merged.add(log.TABLE_NAME);
+    }
+    return Array.from(merged);
+  });
 
   filteredLogs = computed(() => this.logs());
 
@@ -77,6 +109,12 @@ export class AuditLogs implements OnInit {
       this.loadError.set('From Date cannot be after To Date.');
       return;
     }
+    const recId = this.recordIdFilter().trim();
+    if (recId && !/^\d+$/.test(recId)) {
+      this.loading.set(false);
+      this.loadError.set('Record ID must be a valid number.');
+      return;
+    }
     this.loading.set(true);
 
     this.auditService
@@ -86,12 +124,16 @@ export class AuditLogs implements OnInit {
         actionType: this.selectedActionType(),
         tableName: this.selectedTableName(),
         userId: this.userIdFilter(),
-        page: 0,
-        size: 50
+        recordId: recId,
+        page: this.currentPage(),
+        size: this.pageSize()
       })
       .subscribe({
         next: (page) => {
           this.logs.set(page.content.map((l) => this.mapLog(l)));
+          this.totalElements.set(page.totalElements ?? page.content.length);
+          this.totalPages.set(Math.max(1, page.totalPages ?? 1));
+          this.isLastPage.set(page.last ?? true);
           this.loading.set(false);
           this.cdr.markForCheck();
         },
@@ -110,21 +152,44 @@ export class AuditLogs implements OnInit {
   onDateRangeChange(range: DateRangeValue) {
     this.fromDate.set(range.from);
     this.toDate.set(range.to);
+    this.currentPage.set(0);
     this.fetchLogs();
   }
 
   onActionChange(value: string) {
     this.selectedActionType.set(value);
+    this.currentPage.set(0);
     this.fetchLogs();
   }
 
   onTableChange(value: string) {
     this.selectedTableName.set(value);
+    this.currentPage.set(0);
     this.fetchLogs();
   }
 
   onUserIdChange(value: string) {
     this.userIdFilter.set(value);
+    this.currentPage.set(0);
+    this.fetchLogs();
+  }
+
+  onRecordIdChange(value: string) {
+    this.recordIdFilter.set(value);
+    this.currentPage.set(0);
+    this.fetchLogs();
+  }
+
+  onPageSizeChange(size: number | string) {
+    const parsed = Number(size) || 100;
+    this.pageSize.set(parsed);
+    this.currentPage.set(0);
+    this.fetchLogs();
+  }
+
+  goToPage(page: number) {
+    if (page < 0 || page >= this.totalPages()) return;
+    this.currentPage.set(page);
     this.fetchLogs();
   }
 
@@ -134,6 +199,8 @@ export class AuditLogs implements OnInit {
     this.selectedActionType.set('ALL');
     this.selectedTableName.set('ALL');
     this.userIdFilter.set('');
+    this.recordIdFilter.set('');
+    this.currentPage.set(0);
     this.fetchLogs();
   }
 

@@ -54,6 +54,7 @@ export interface AuditLogFilter {
   actionType?: string;
   tableName?: string;
   userId?: string;
+  recordId?: string;
   page?: number;
   size?: number;
 }
@@ -84,6 +85,9 @@ export class AuditService {
     }
     if (filter.userId?.trim()) {
       params = params.set('userId', filter.userId.trim());
+    }
+    if (filter.recordId?.trim()) {
+      params = params.set('recordId', filter.recordId.trim());
     }
 
     return this.http

@@ -1,10 +1,11 @@
-import { ChangeDetectorRef, Component, computed, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuditService, DashboardAnalyticsResponse } from '../services/audit.service';
 import { CatalogService } from '../services/catalog.service';
 import { InventoryService, StockLedgerRow } from '../services/inventory.service';
+import { SmoothScrollService } from '../services/smooth-scroll.service';
 import { exportRowsToExcel } from '../shared/excel-export';
 
 /**
@@ -17,12 +18,13 @@ import { exportRowsToExcel } from '../shared/excel-export';
   templateUrl: './reports.html',
   styleUrl: './reports.css'
 })
-export class Reports implements OnInit {
+export class Reports implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly inventoryService = inject(InventoryService);
   private readonly auditService = inject(AuditService);
   private readonly catalogService = inject(CatalogService);
+  private readonly smoothScroll = inject(SmoothScrollService);
 
   ledger = signal<StockLedgerRow[]>([]);
   analytics = signal<DashboardAnalyticsResponse>({
@@ -48,7 +50,12 @@ export class Reports implements OnInit {
   });
 
   ngOnInit(): void {
+    this.smoothScroll.acquire('reports');
     this.loadReports();
+  }
+
+  ngOnDestroy(): void {
+    this.smoothScroll.release('reports');
   }
 
   /** Loads stock ledger, analytics, and department master (to resolve any fallback Dept #<id> labels). */

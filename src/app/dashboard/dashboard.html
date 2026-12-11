@@ -12,16 +12,12 @@
   <!-- Sliding Sidebar -->
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-icon" aria-hidden="true">
-        <img src="/heg-logo.png" alt="HEG Logo" class="brand-logo" />
-      </div>
+      <app-glass-cube></app-glass-cube>
 
       <div class="brand-text">
         <h2>Inventory &amp;</h2>
         <span>Asset Management</span>
       </div>
-
-      <app-glass-cube></app-glass-cube>
     </div>
 
     <div class="perf-strip" aria-hidden="true">
@@ -69,7 +65,9 @@
             <a
               *ngFor="let sub of item.children"
               [routerLink]="sub.route"
+              [queryParams]="sub.queryParams || null"
               routerLinkActive="sub-active"
+              [routerLinkActiveOptions]="{ paths: 'exact', queryParams: 'exact', matrixParams: 'ignored', fragment: 'ignored' }"
               (click)="onNavClick()"
             >
               <span class="sub-label">{{ sub.name }}</span>
@@ -143,27 +141,7 @@
             [title]="isSidebarCollapsed ? item.name + ' (Coming soon)' : 'Coming soon'"
             disabled
           >
-            <span class="nav-icon" [ngSwitch]="item.key">
-              <svg *ngSwitchCase="'assets'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                <rect x="3" y="4" width="18" height="12" rx="2" />
-                <path d="M8 20H16M12 16V20" />
-              </svg>
-
-              <svg *ngSwitchCase="'licences'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                <rect x="4" y="4" width="16" height="16" rx="2.5" />
-                <path d="M8 9H16M8 13H13M8 17H11" />
-              </svg>
-
-              <svg *ngSwitchCase="'transfers'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                <path d="M7 7H19M19 7L15.5 3.5M19 7L15.5 10.5" />
-                <path d="M17 17H5M5 17L8.5 13.5M5 17L8.5 20.5" />
-              </svg>
-
-              <svg *ngSwitchCase="'settings'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                <circle cx="12" cy="12" r="3.2" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-            </span>
+           
             <span class="nav-label">{{ item.name }}</span>
           </button>
         </ng-template>
@@ -172,7 +150,7 @@
     </nav>
 
     <!-- Safelight Queue Card -->
-    <div class="sidebar-queue" *ngIf="!isSidebarCollapsed">
+    <div class="sidebar-queue" *ngIf="!isSidebarCollapsed && !isRequesterOnly()">
       <div class="queue-head">
         <span>Store Queue · <b>{{ lowStockItems.length }}</b></span>
         <small>live</small>
@@ -197,6 +175,20 @@
           <span>{{ notifications.length }} awaiting review</span>
         </div>
       </a>
+    </div>
+
+    <div class="navigation" style="margin-top: auto; padding-top: 10px; flex: 0 0 auto;">
+      <button type="button" (click)="signOut()" style="color: #fca5a5;" title="Logout">
+        <span class="edge-bar" aria-hidden="true"></span>
+        <span class="rail-tip" *ngIf="isSidebarCollapsed">Logout</span>
+        <span class="nav-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M16 17l5-5-5-5M21 12H9" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span class="nav-label">Logout</span>
+      </button>
     </div>
   </aside>
 
@@ -252,26 +244,56 @@
       <div class="header-actions">
         <app-aquarium-toggle></app-aquarium-toggle>
 
-        <div class="popover-anchor">
-          <button type="button" class="notification" (click)="toggleNotifications()" aria-label="Notifications">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+        <div class="popover-anchor np-anchor">
+          <button
+            #notifBtn
+            type="button"
+            class="notification"
+            (click)="toggleNotifications()"
+            aria-label="Notifications"
+            [attr.aria-expanded]="isNotificationsOpen()"
+          >
+            <svg class="np-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <circle class="np-clapper" cx="12" cy="19.6" r="1.35" fill="currentColor" stroke="none" />
               <path d="M13.73 21a2 2 0 0 1-3.46 0" />
             </svg>
-            <span class="badge" *ngIf="notifications.length > 0">{{ notifications.length }}</span>
+            <span class="badge sr-only">{{ notifications.length }}</span>
           </button>
+
+          <app-notif-scene
+            [buttonEl]="notifBtn"
+            [count]="notifications.length"
+            [unseen]="unseenCount() > 0"
+            [stage]="currentNotifStage"
+            [arrivalSeq]="arrivalSeq()"
+            [nudgeSeq]="nudgeSeq()"
+            [popoverOpen]="isNotificationsOpen()"
+            [peek]="scenePeek"
+            (peekOpen)="peekItem() && onPeekClick(peekItem()!.item)"
+            (peekClose)="dismissPeek()"
+          ></app-notif-scene>
+
+          <!-- Screen-reader polite announcement for new arrivals -->
+          <span class="sr-only" aria-live="polite" aria-atomic="true">{{ liveAnnouncement() }}</span>
 
           <div class="popover notif-popover" *ngIf="isNotificationsOpen()">
             <div class="popover-title">Workflow Notifications ({{ notifications.length }})</div>
             <button
               type="button"
-              class="notif-item"
-              *ngFor="let n of notifications"
-              (click)="navigateTo(n.route, n.queryParams)"
+              class="notif-item np-notif-row"
+              *ngFor="let n of notifications; let i = index"
+              [class.is-unseen]="isUnseenNotif(n)"
+              [style.--np-row-rgb]="notifStageRgb(n)"
+              [style.animation-delay.ms]="i * 45"
+              (click)="navigateTo(n.route, n.queryParams, n.dismissKey)"
             >
-              <span class="notif-dot" [class.alert]="n.type === 'alert'"></span>
-              <div>
-                <strong>{{ n.title }}</strong>
+              <span class="notif-dot np-stage-chip" [class.alert]="n.type === 'alert'">{{ notifStageLabel(n) }}</span>
+              <div class="np-notif-content">
+                <div class="np-notif-head">
+                  <strong>{{ n.title }}</strong>
+                  <span class="np-new-chip" *ngIf="isUnseenNotif(n)">NEW</span>
+                </div>
                 <small>{{ n.detail }}</small>
               </div>
             </button>
@@ -295,7 +317,6 @@
             </div>
             <button type="button" class="popover-item" (click)="navigateTo('/dashboard')">Dashboard</button>
             <button type="button" class="popover-item" (click)="navigateTo('/audit-logs')">Audit Logs</button>
-            <button type="button" class="popover-item danger" (click)="signOut()">Sign Out</button>
           </div>
         </div>
       </div>
@@ -312,8 +333,8 @@
         </section>
 
         <!-- KPI Cards -->
-        <section class="stats-grid">
-          <div class="stat-card" *ngFor="let stat of stats" [ngClass]="stat.color" [appSpotlightCard]="stat.color">
+        <section class="stats-grid" [class.cols-3]="isRequesterOnly()">
+          <div class="stat-card" *ngFor="let stat of visibleStats" [ngClass]="stat.color" [appSpotlightCard]="stat.color">
             <div class="stat-icon" [ngSwitch]="stat.key">
               <svg *ngSwitchCase="'value'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M12 3L20 7.5V16.5L12 21L4 16.5V7.5L12 3Z" />
@@ -326,13 +347,13 @@
               </svg>
 
               <svg *ngSwitchCase="'assets'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="4" width="18" height="12" rx="2" />
-                <path d="M8 20H16M12 16V20" />
+                <path d="M12 3L2 8.5l10 5.5 10-5.5L12 3Z" stroke-linejoin="round" />
+                <path d="M2 13l10 5.5 10-5.5M2 17.5L12 23l10-5.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
 
               <svg *ngSwitchCase="'licences'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="9" r="5" />
-                <path d="M9 13.5L7.5 21L12 18.5L16.5 21L15 13.5" />
+                <path d="M9 11l3 3L22 4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </div>
 
@@ -348,7 +369,7 @@
         </section>
 
         <!-- Analytics Grid -->
-        <section class="analytics-grid">
+        <section class="analytics-grid" [class.cols-2]="isDeptScopedOnly()">
           <div class="panel category-panel">
             <div class="panel-header">
               <h3>
@@ -358,31 +379,64 @@
             </div>
 
             <div class="category-content">
-              <div class="donut-wrapper">
-                <svg class="donut-svg" viewBox="0 0 156 156" role="img" aria-label="Inventory Value by Category">
-                  <g transform="rotate(-90 78 78)">
-                    <circle
-                      *ngFor="let slice of categories"
-                      cx="78"
-                      cy="78"
-                      r="58"
-                      fill="transparent"
-                      [attr.stroke]="slice.color"
-                      stroke-width="26"
-                      [attr.stroke-dasharray]="slice.dashArray"
-                      [attr.stroke-dashoffset]="slice.dashOffset"
-                    />
-                  </g>
-                </svg>
+              <div
+                class="donut-wrapper"
+                (mousemove)="onDonutMouseMove($event)"
+                (mouseleave)="onDonutMouseLeave()"
+              >
+                <div class="donut-3d-stage" [style.transform]="donutTilt()">
+                  <svg class="donut-svg" viewBox="0 0 156 156" role="img" aria-label="Inventory Value by Category">
+                    <!-- 3D extruded floor base -->
+                    <g class="donut-base-layer">
+                      <path
+                        *ngFor="let slice of categories; let i = index"
+                        class="donut-slice-base"
+                        [class.is-active]="hoveredCategory() === i"
+                        [class.is-dimmed]="hoveredCategory() !== null && hoveredCategory() !== i && !isNeighborSlice(i)"
+                        [attr.d]="slice.path"
+                        [attr.fill]="slice.baseColor"
+                      />
+                    </g>
 
-                <div class="donut-center" [title]="stats[0].value">
-                  <strong>{{ compactTotalValue }}</strong>
-                  <span>Total Value</span>
+                    <!-- Expanding wave ripple on hovered slice -->
+                    <g class="donut-wave-layer" *ngIf="hoveredSlice as activeSlice">
+                      <path
+                        class="donut-slice-wave"
+                        [attr.d]="activeSlice.path"
+                        [attr.stroke]="activeSlice.color"
+                      />
+                    </g>
+
+                    <!-- Elevated 3D top face -->
+                    <g class="donut-top-layer">
+                      <path
+                        *ngFor="let slice of categories; let i = index"
+                        class="donut-slice-top"
+                        [class.is-active]="hoveredCategory() === i"
+                        [class.is-neighbor]="isNeighborSlice(i)"
+                        [class.is-dimmed]="hoveredCategory() !== null && hoveredCategory() !== i && !isNeighborSlice(i)"
+                        [attr.d]="slice.path"
+                        [attr.fill]="slice.color"
+                      />
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="donut-center" [title]="hoveredSlice ? hoveredSlice.name + ' (' + hoveredSlice.percent + '%)' : stats[0].value">
+                  <strong>{{ hoveredSlice ? hoveredSlice.percent + '%' : compactTotalValue }}</strong>
+                  <span>{{ hoveredSlice ? hoveredSlice.name : 'Total Value' }}</span>
                 </div>
               </div>
 
               <div class="legend">
-                <div class="legend-item" *ngFor="let category of categories">
+                <div
+                  class="legend-item"
+                  *ngFor="let category of categories; let i = index"
+                  [class.is-active]="hoveredCategory() === i"
+                  [class.is-dimmed]="hoveredCategory() !== null && hoveredCategory() !== i"
+                  (mouseenter)="hoveredCategory.set(i)"
+                  (mouseleave)="hoveredCategory.set(null)"
+                >
                   <span class="legend-dot" [style.background]="category.color"></span>
                   <span class="legend-name">{{ category.name }}</span>
                   <strong>{{ category.percent }}%</strong>
@@ -476,7 +530,7 @@
         </section>
 
         <!-- Bottom Summary -->
-        <section class="bottom-grid">
+        <section class="bottom-grid" [class.cols-1]="isDeptScopedOnly()">
           <div class="panel summary-panel" *ngIf="!isDeptScopedOnly()">
             <div class="panel-header">
               <h3>

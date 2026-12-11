@@ -16,7 +16,7 @@ export type RequestStatus =
   | 'PENDING'
   | 'PARTIAL';
 export type ReturnType = 'DEPARTMENT_RETURN' | 'SUPPLIER_RETURN';
-export type ReturnStatus = 'DRAFT' | 'RECEIVED' | 'APPROVED' | 'CANCELLED';
+export type ReturnStatus = 'DRAFT' | 'SUBMITTED' | 'RECEIVED' | 'APPROVED' | 'CANCELLED';
 
 export interface RequestSummary {
   requestId: number;
@@ -106,7 +106,7 @@ export interface CreateReturnDto {
   returnDate?: string;
   returnType: ReturnType;
   departmentId?: number;
-  status?: 'DRAFT' | 'RECEIVED';
+  status?: 'DRAFT' | 'SUBMITTED' | 'RECEIVED';
   reason?: string;
   items: Array<{
     stockId: number;

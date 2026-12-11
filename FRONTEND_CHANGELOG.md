@@ -620,6 +620,111 @@ A running record of all frontend bug fixes, behavior changes, and backend contra
 
 ---
 
+## Issue-40 — Dashboard: Hide `Pending Approvals` KPI Card from `REQUESTER`-Only Users
+- **Date:** 2026-12-09
+- **Module:** Dashboard (`src/app/dashboard/dashboard.ts`, `dashboard.html`)
+- **Frontend Changes:**
+  - Added `isRequesterOnly` computed signal and `visibleStats` getter to exclude the `Pending Approvals` KPI card (`key: 'licences'`) for `REQUESTER`-only users while keeping it visible for `APPROVER` (HOD) and all warehouse/admin roles.
+  - Added `NavigationEnd` router listener in `Dashboard.ngOnInit()` to refresh KPIs and workflow notifications immediately when navigating back to `/dashboard` (instead of waiting for the 10s poll).
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
+## Issue-41 — Material Returns: `SUBMITTED` Status, HOD `RECEIVED` -> Admin `APPROVED` Separation & Return Tracker
+- **Date:** 2026-12-09
+- **Module:** `request.service.ts`, `material-returns` (`material-returns.ts`, `.html`, `.css`), `dashboard.ts`
+- **Frontend Changes:**
+  - Added `'SUBMITTED'` to `ReturnStatus` and `CreateReturnDto['status']`; switched Requester **Submit Return** (and Store/Admin default submit) to create `'SUBMITTED'` returns instead of `'DRAFT'`.
+  - Separated 2-stage return approvals: `APPROVER` (HOD) / `ADMIN` can click **Mark Received** on `SUBMITTED`/`DRAFT` returns (`canMarkReceived`), while only **`ADMIN`** sees **Approve Return** on `RECEIVED` returns (`canApproveReturn`).
+  - Added a 3-stage **Return Workflow Tracker** (`Submitted → HOD Received → Admin Approved`) on the Inspect & Approve card and synced Notification Bell queues (`SUBMITTED` → `APPROVER`/`ADMIN`, `RECEIVED` → `ADMIN`).
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
+## Issue-42 — Material Requests: Show Low-Stock & Out-of-Stock Indicators in Item Dropdown
+- **Date:** 2026-12-09
+- **Module:** Material Requests (`material-requests.ts`, `.html`, `.css`)
+- **Frontend Changes:**
+  - Updated `requestableItems` to include active, unblocked items even when stock is `0` or low (`<= minStockLevel`), so requesters can still raise requests for them.
+  - Added `⛔ Out of Stock` and `⚠️ Low Stock` indicators in the item `<select>` options plus an inline warning hint (`... — fulfillment may take longer`) below the dropdown when selected.
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
+## Issue-43 — Sidebar: Add Logout Button
+- **Date:** 2026-12-09
+- **Module:** Dashboard Shell (`src/app/dashboard/dashboard.html`)
+- **Frontend Changes:**
+  - Added a **Logout** button pinned at the bottom of the sidebar (`signOut()`), reusing existing `.navigation button` styles and collapsed-rail tooltip (`Logout`) with zero CSS budget increase.
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
+## Issue-44 — Sidebar: Remove Unused Placeholder Menu Items
+- **Date:** 2026-12-09
+- **Module:** Dashboard Shell (`src/app/dashboard/dashboard.ts`)
+- **Frontend Changes:**
+  - Removed `Assets`, `Licences`, `Transfers`, and `Settings` placeholder items from `menuItems`.
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
+## Issue-45 — Stock OUT & Notifications: Include `PARTIALLY_ISSUED`, Hide Fulfilled Requests & Add Status Filter Chips
+- **Date:** 2026-12-09
+- **Module:** Stock OUT (`src/app/stock-out/`), Dashboard (`dashboard.ts`)
+- **Frontend Changes:**
+  - `stock-out.ts`, `stock-out.html`, `stock-out.css`:
+    - Fetched `PARTIALLY_ISSUED` alongside `APPROVED` and `PARTIAL` (deduplicated by `requestId`).
+    - Added `unfulfilledRequests` computed signal excluding terminal statuses and any request with 0 remaining unissued quantity across all items.
+    - Added compact status filter chips (`All`, `Approved`, `Partially Issued`) with live counts above the Request ID dropdown.
+  - `dashboard.ts`:
+    - Added `PARTIALLY_ISSUED` query to `loadWorkflowNotifications()` so partially issued requests also notify Stock OUT users.
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
+## Issue-46 — Material Requests (All Requests): `PARTIALLY_ISSUED` Filter Tab & Role-Gated Stock OUT Deep-Link
+- **Date:** 2026-12-09
+- **Module:** Material Requests (`material-requests.ts`, `material-requests.html`), Dashboard Sidebar (`dashboard.ts`, `dashboard.html`)
+- **Frontend Changes:**
+  - Replaced `'PARTIAL'` tab with `'PARTIALLY_ISSUED'` in `statusOptions` and matched both `'PARTIAL'` and `'PARTIALLY_ISSUED'` in `filteredRequests` and `statusTabs` counts.
+  - Added `canStockOutRequest` (gated to `canIssueStock`: `ADMIN`, `ITEMISSUER`, `STOREKEEPER`) and `openInStockOut(requestId)` navigating to `/stock-out?requestId=<id>` (auto-selecting & auto-filling the Stock OUT form) from both the All Requests table and the Inspect modal.
+  - Added **`Partially Issued`** sidebar submenu link directly beneath **All Requests** (gated to `ADMIN`, `ITEMISSUER`, `STOREKEEPER`), linking to `/material-requests/list?status=PARTIALLY_ISSUED` and pre-selecting the `PARTIALLY_ISSUED` filter tab.
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
+## Issue-47 — Notification Bell: Auto-Dismiss Any Notification After Opening & Redirecting
+- **Date:** 2026-12-09
+- **Module:** Dashboard Shell (`src/app/dashboard/dashboard.ts`, `dashboard.html`)
+- **Frontend Changes:**
+  - Tagged all workflow notifications with status-scoped `dismissKey` (`<empCode>:<stage>:<id>:<status>`) and persisted dismissed keys in `localStorage` (`ims_dismissed_notifs`) on click in `navigateTo()`, so opening any notification redirects to the target page (auto-filling/selecting the item) and automatically removes that notification—while any subsequent status transition generates a fresh notification key.
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
+## Issue-48 — Dashboard: Responsive Role-Based Grid Layout for `REQUESTER` & `APPROVER`
+- **Date:** 2026-12-09
+- **Module:** Dashboard (`src/app/dashboard/dashboard.html`, `dashboard.css`)
+- **Problem:**
+  - When warehouse-only KPI/panels were hidden for `REQUESTER` and `APPROVER`, `.stats-grid` (4 cols), `.analytics-grid` (3 cols), and `.bottom-grid` (2 cols) left empty right-hand gaps.
+- **Frontend Changes:**
+  - Added `.stats-grid.cols-3` (`isRequesterOnly()`), `.analytics-grid.cols-2` (`isDeptScopedOnly()`), and `.bottom-grid.cols-1` (`isDeptScopedOnly()`) with responsive `@media` overrides so `REQUESTER`, `APPROVER`, and Warehouse/Admin roles each get a balanced full-width grid.
+- **Verification:**
+  - `npm run build` passed (`exit code 0`).
+
+---
+
 ## Flagged / Pending Follow-Ups
 - **Server-Side `RETURN_NUMBER` Generation (`request-service` + `material-returns`):**
   - Currently `RET-YYYY-XXXX` is generated client-side in `material-returns.ts`, which can cause `409 CONFLICT` if two users submit concurrently. Move `RETURN_NUMBER` generation to `request-service` (like `ITM-XXXX` in `catalog-service`) after team discussion.
+- **Self-Approval Policy for `ADMIN`-Created Requests (`request-service`):**
+  - Currently `request-service` blocks self-confirmation (`"Requester cannot self-confirm their own material request"`) even when `ADMIN` (e.g., `EMP-191`) creates a request for their own department (`ADMINISTRATION`). Decide later whether to keep strict Maker-Checker (assign a second `APPROVER`/`ADMIN`) or allow `ADMIN` auto-skip / self-approval on `request-service`.

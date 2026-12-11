@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -13,6 +13,14 @@ import { WorkflowTrackerComponent } from '../shared/workflow-tracker/workflow-tr
 import { validateWholeQty } from '../shared/qty-validation';
 
 export type { RequestStatus };
+
+/** Cinematic journey phases of a material request: draft -> HOD -> Admin -> Store -> Truck. */
+export type StoryPhase =
+  | 'idle' | 'draft' | 'sealed' | 'send1' | 'hodReview' | 'hodStamp' | 'send2'
+  | 'adminReview' | 'adminStamp' | 'send3' | 'load' | 'ready'
+  | 'modifyStamp' | 'sendBack' | 'modifyBack' | 'rejectStamp' | 'rejected';
+export type StoryKind = 'submitted' | 'modify' | 'hod' | 'admin' | 'reject' | 'replay';
+const STORY_ORDER: StoryPhase[] = ['draft','sealed','send1','hodReview','hodStamp','send2','adminReview','adminStamp','send3','load','ready'];
 export type HistoryAction =
   | 'SUBMITTED'
   | 'HOD_CONFIRMED'
@@ -73,7 +81,7 @@ export interface RequestDraftLine {
   templateUrl: './material-requests.html',
   styleUrl: './material-requests.css'
 })
-export class MaterialRequests implements OnInit {
+export class MaterialRequests implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly cdr = inject(ChangeDetectorRef);
@@ -86,6 +94,7 @@ export class MaterialRequests implements OnInit {
 
   readonly isAdmin = computed(() => this.authService.hasRole('ADMIN'));
   readonly isApprover = computed(() => this.authService.hasRole('APPROVER'));
+  readonly canIssueStock = this.authService.canIssueStock;
   readonly userDeptName = computed(() => this.authService.session()?.deptName ?? '');
   readonly userEmpName = computed(() => this.authService.session()?.empName ?? '');
 
@@ -113,12 +122,25 @@ export class MaterialRequests implements OnInit {
     }>
   >([]);
 
-  /** Excludes inactive, blocked, out-of-stock, and low-stock items (quantity <= minStockLevel) from new requests. */
+  /** Shows all active, unblocked items (including low-stock and 0-stock items with warning indicators). */
   readonly requestableItems = computed(() =>
-    this.itemsCatalog().filter(
-      (it) => it.ACTIVE && !it.BLOCKED_FOR_ISSUE && it.QUANTITY > 0 && it.QUANTITY > it.MIN_STOCK_LEVEL
-    )
+    this.itemsCatalog().filter((it) => it.ACTIVE && !it.BLOCKED_FOR_ISSUE)
   );
+
+  getStockOptionSuffix(it: { QUANTITY: number; MIN_STOCK_LEVEL: number }): string {
+    if (it.QUANTITY <= 0) return ' · ⛔ Out of Stock';
+    if (it.QUANTITY <= it.MIN_STOCK_LEVEL) return ' · ⚠️ Low Stock';
+    return '';
+  }
+
+  getStockStatus(itemId: number | null): 'OUT' | 'LOW' | null {
+    if (!itemId) return null;
+    const it = this.itemsCatalog().find((x) => x.ITEM_ID === itemId);
+    if (!it) return null;
+    if (it.QUANTITY <= 0) return 'OUT';
+    if (it.QUANTITY <= it.MIN_STOCK_LEVEL) return 'LOW';
+    return null;
+  }
 
   departmentId = signal<number>(10);
   requestDate = signal(this.todayIso());
@@ -136,8 +158,14 @@ export class MaterialRequests implements OnInit {
   selectedRequestId = signal<number>(0);
   editingRequestId = signal<number | null>(null);
   editingModifyNote = signal('');
-  storyPulse = signal<'none' | 'submitted' | 'modify' | 'hod' | 'admin'>('none');
-  private storyTimer?: ReturnType<typeof setTimeout>;
+  storyPulse = signal<'none' | StoryKind>('none');
+  storyPhase = signal<StoryPhase>('idle');
+  /** Where the sheet was when it was modified/rejected (decides which desk the stamp lands on). */
+  storyFrom = signal<'hod' | 'admin'>('hod');
+  /** Keeps the sheet at HOD after a submit while the requester stays on the New Request form. */
+  storyHold = signal<StoryPhase | null>(null);
+  storySnapshot = signal<Array<{ label: string; qty: number }>>([]);
+  private storyTimers: ReturnType<typeof setTimeout>[] = [];
   listInspectOpen = signal(false);
   inspectedDetail = signal<MaterialRequestHeader | null>(null);
   private pendingInspectId: number | null = null;
@@ -170,6 +198,12 @@ export class MaterialRequests implements OnInit {
       }
     });
     this.route.queryParamMap.subscribe((q) => {
+      const statusParam = q.get('status');
+      if (statusParam && this.statusOptions.includes(statusParam as RequestStatus)) {
+        this.statusFilter.set(statusParam as RequestStatus);
+      } else if (this.activeView() === 'list') {
+        this.statusFilter.set('ALL');
+      }
       const tab = q.get('tab');
       if (tab === 'hod' || (tab === 'admin' && this.isAdmin())) {
         this.approvalInboxTab.set(tab);
@@ -346,7 +380,11 @@ export class MaterialRequests implements OnInit {
     const filter = this.statusFilter();
     const dept = this.departmentFilter().trim().toLowerCase();
     return this.requests().filter((r) => {
-      if (filter !== 'ALL' && r.STATUS !== filter) return false;
+      if (filter === 'PARTIALLY_ISSUED' || filter === 'PARTIAL') {
+        if (r.STATUS !== 'PARTIAL' && r.STATUS !== 'PARTIALLY_ISSUED') return false;
+      } else if (filter !== 'ALL' && r.STATUS !== filter) {
+        return false;
+      }
       if (dept && r.DEPARTMENT_NAME.toLowerCase() !== dept) return false;
       return true;
     });
@@ -358,7 +396,7 @@ export class MaterialRequests implements OnInit {
     'MODIFY',
     'HOD_APPROVED',
     'APPROVED',
-    'PARTIAL',
+    'PARTIALLY_ISSUED',
     'ISSUED',
     'REJECTED',
     'CANCELLED'
@@ -367,11 +405,14 @@ export class MaterialRequests implements OnInit {
   statusTabs = computed<SpotlightTabItem[]>(() => {
     const counts = this.statusCounts();
     const list = this.requests();
-    return this.statusOptions.map((st) => ({
-      value: st,
-      label: st,
-      count: counts[st] ?? (st === 'ALL' ? list.length : list.filter((r) => r.STATUS === st).length)
-    }));
+    return this.statusOptions.map((st) => {
+      const count =
+        st === 'PARTIALLY_ISSUED'
+          ? (counts['PARTIAL'] ?? 0) + (counts['PARTIALLY_ISSUED'] ?? 0) ||
+            list.filter((r) => r.STATUS === 'PARTIAL' || r.STATUS === 'PARTIALLY_ISSUED').length
+          : counts[st] ?? (st === 'ALL' ? list.length : list.filter((r) => r.STATUS === st).length);
+      return { value: st, label: st, count };
+    });
   });
 
   onStatusTabChange(value: string) {
@@ -391,38 +432,187 @@ export class MaterialRequests implements OnInit {
     return 1;
   });
 
-  /** Position (0–100%) and caption for the Warehouse-to-Truck crate along the 4-station stepper. */
-  storyState = computed(() => {
-    const step = this.activeView() === 'new' && this.storyPulse() === 'none' ? 1 : this.currentStep();
-    const status = this.selectedRequest()?.STATUS;
-    const pulse = this.storyPulse();
-    const posMap: Record<number, number> = { 1: 4, 2: 35, 3: 66, 4: 94 };
-    const leftPct = posMap[step] ?? 4;
-    const isModify = pulse === 'modify' || (this.activeView() !== 'new' && status === 'MODIFY');
-    const isCleared = pulse === 'admin' || step === 4;
-    const caption =
-      pulse === 'submitted'
-        ? 'Crate Logged · Sent to HOD'
-        : pulse === 'modify'
-        ? 'Returned to Requester · Modify'
-        : pulse === 'hod'
-        ? 'HOD Verified · Sent to Admin'
-        : pulse === 'admin'
-        ? 'Cleared · Handed to Stock OUT Truck'
-        : step === 4
-        ? 'Dispatch Bay · Ready for Truck'
-        : step === 3
-        ? 'At Admin Gate'
-        : step === 2
-        ? 'At HOD Review Gate'
-        : 'Requester Loading Dock';
-    return { step, leftPct, isModify, isCleared, isPulsing: pulse !== 'none', caption };
+  readonly storyDesks = [
+    { n: 1, left: 8, label: 'Requester' },
+    { n: 2, left: 30, label: 'HOD' },
+    { n: 3, left: 52, label: 'Admin' },
+    { n: 4, left: 72, label: 'Store' }
+  ];
+
+  trackByIdx(index: number): number {
+    return index;
+  }
+
+  /** Phase implied by the real request status when no animation is running. */
+  private idlePhase = computed<StoryPhase>(() => {
+    if (this.activeView() === 'new') return this.storyHold() ?? 'draft';
+    switch (this.selectedRequest()?.STATUS) {
+      case 'PENDING_HOD':
+      case 'PENDING': return 'hodReview';
+      case 'HOD_APPROVED': return 'adminReview';
+      case 'APPROVED':
+      case 'PARTIAL':
+      case 'PARTIALLY_ISSUED':
+      case 'ISSUED': return 'ready';
+      case 'MODIFY': return 'modifyBack';
+      case 'REJECTED':
+      case 'CANCELLED': return 'rejected';
+      default: return 'draft';
+    }
   });
 
-  private triggerStoryPulse(kind: 'submitted' | 'modify' | 'hod' | 'admin'): void {
-    if (this.storyTimer) clearTimeout(this.storyTimer);
+  phase = computed<StoryPhase>(() => (this.storyPhase() !== 'idle' ? this.storyPhase() : this.idlePhase()));
+
+  /** Sheet position (% of the stage) for the current phase: Requester 8, HOD 30, Admin 52, Store 72. */
+  docLeft = computed(() => {
+    const at = (this.storyFrom() === 'hod' ? 30 : 52);
+    switch (this.phase()) {
+      case 'draft': case 'sealed': case 'sendBack': case 'modifyBack': return 8;
+      case 'send1': case 'hodReview': case 'hodStamp': return 30;
+      case 'send2': case 'adminReview': case 'adminStamp': return 52;
+      case 'send3': case 'load': case 'ready': return 72;
+      case 'modifyStamp': case 'rejectStamp': case 'rejected': return at;
+      default: return 8;
+    }
+  });
+
+  /** Which desk is "live" (1 Requester, 2 HOD, 3 Admin, 4 Store). */
+  activeDesk = computed(() => {
+    switch (this.phase()) {
+      case 'send1': case 'hodReview': case 'hodStamp': return 2;
+      case 'send2': case 'adminReview': case 'adminStamp': return 3;
+      case 'send3': case 'load': case 'ready': return 4;
+      case 'modifyStamp': case 'rejectStamp': case 'rejected': return this.storyFrom() === 'hod' ? 2 : 3;
+      default: return 1;
+    }
+  });
+
+  /** Rows drawn on the sheet: live from the form while drafting, the snapshot while animating, else real line items. */
+  docRows(): Array<{ label: string; qty: number }> {
+    if (this.storyPhase() !== 'idle' || (this.activeView() === 'new' && this.storyHold())) return this.storySnapshot();
+    if (this.activeView() === 'new') {
+      return this.draftLines().map((l) => ({
+        label: l.STOCK_ID ? this.getItemLabel(l.STOCK_ID) : '',
+        qty: Number(l.REQUEST_QTY) || 0
+      }));
+    }
+    return this.selectedRequestItems().map((it) => ({
+      label: this.getItemLabel(it.STOCK_ID),
+      qty: Number(it.APPROVED_QTY) || Number(it.REQUEST_QTY) || 0
+    }));
+  }
+
+  /** Crates the storekeeper picks for the truck: one per line, max 4. */
+  crateList(): number[] {
+    return Array.from({ length: Math.min(this.docRows().length, 4) }, (_, i) => i);
+  }
+
+  storyState = computed(() => {
+    const phase = this.phase();
+    const idx = STORY_ORDER.indexOf(phase);
+    const failed = phase === 'rejectStamp' || phase === 'rejected';
+    const modify = phase === 'modifyStamp' || phase === 'sendBack' || phase === 'modifyBack';
+    const stamps = {
+      sub: !modify && !failed && idx >= 1,
+      hod: !modify && !failed && idx >= 4,
+      admin: !modify && !failed && idx >= 7,
+      modify,
+      reject: failed
+    };
+    const step =
+      idx >= 8 ? 4 : idx >= 5 ? 3 : idx >= 2 ? 2 : modify ? 1 : failed ? (this.storyFrom() === 'hod' ? 2 : 3) : 1;
+    const n = this.docRows().filter((r) => r.label).length || this.docRows().length;
+    const captions: Record<StoryPhase, string> = {
+      idle: '',
+      draft: this.activeView() === 'new' ? `Requester is preparing the material list${n ? ' · ' + n + ' item(s)' : ''}` : 'Requester Loading Dock',
+      sealed: 'Request submitted · stamped & sealed',
+      send1: 'Sent to HOD for review',
+      hodReview: this.storyPulse() === 'none' ? 'Waiting at HOD desk · awaiting review' : 'HOD is verifying each line item',
+      hodStamp: 'HOD approved ✔',
+      send2: 'Forwarded to Admin for final approval',
+      adminReview: this.storyPulse() === 'none' ? 'Waiting at Admin desk · awaiting final approval' : 'Admin is checking quantities & stock',
+      adminStamp: 'Final approval granted ✔',
+      send3: 'Released to Store',
+      load: 'Store is picking & loading crates onto the truck',
+      ready: 'Truck loaded · ready for Stock OUT dispatch',
+      modifyStamp: 'Modification required · stamped',
+      sendBack: 'Sent back to the requester',
+      modifyBack: 'Waiting for requester to edit & resubmit',
+      rejectStamp: 'Request rejected',
+      rejected: 'Request closed · rejected'
+    };
+    const tone: 'blue' | 'amber' | 'red' | 'green' = failed ? 'red' : modify ? 'amber' : phase === 'ready' ? 'green' : 'blue';
+    const bubble =
+      phase === 'hodReview' ? { desk: 2, text: this.storyPulse() === 'none' ? 'Awaiting HOD' : 'Reviewing…' }
+      : phase === 'adminReview' ? { desk: 3, text: this.storyPulse() === 'none' ? 'Awaiting Admin' : 'Checking…' }
+      : phase === 'draft' && this.activeView() === 'new' ? { desk: 1, text: 'Writing list…' }
+      : phase === 'modifyBack' ? { desk: 1, text: 'Needs changes' }
+      : phase === 'load' ? { desk: 4, text: 'Loading…' }
+      : { desk: 0, text: '' };
+    return {
+      phase, step, stamps, tone, bubble,
+      caption: captions[phase],
+      flying: phase === 'send1' || phase === 'send2' || phase === 'send3' || phase === 'sendBack',
+      reviewing: this.storyPulse() !== 'none' && (phase === 'hodReview' || phase === 'adminReview'),
+      checked: !modify && !failed && idx >= 4,
+      landing: phase === 'sealed' || phase === 'hodStamp' || phase === 'adminStamp' || phase === 'modifyStamp' || phase === 'rejectStamp',
+      isModify: modify, isCleared: phase === 'ready', isPulsing: this.storyPulse() !== 'none',
+      fillPct: this.docLeft()
+    };
+  });
+
+  /** Runs the cinematic sequence for a real workflow event (or the full replay). */
+  private triggerStoryPulse(kind: StoryKind): void {
+    this.clearStoryTimers();
+    if (kind === 'hod') this.storyFrom.set('hod');
+    if (kind === 'admin') this.storyFrom.set('admin');
+    const rows =
+      kind === 'submitted'
+        ? this.draftLines().filter((l) => l.STOCK_ID).map((l) => ({ label: this.getItemLabel(l.STOCK_ID as number), qty: Number(l.REQUEST_QTY) || 0 }))
+        : this.selectedRequestItems().map((it) => ({ label: this.getItemLabel(it.STOCK_ID), qty: Number(it.APPROVED_QTY) || Number(it.REQUEST_QTY) || 0 }));
+    if (kind === 'replay' && rows.length === 0) {
+      rows.push({ label: 'Sample item A', qty: 10 }, { label: 'Sample item B', qty: 4 }, { label: 'Sample item C', qty: 6 });
+    }
+    this.storySnapshot.set(rows);
+    const review = 800 + Math.min(rows.length, 4) * 280;
+    const load = 1000 + Math.min(rows.length, 4) * 420;
+    const seqs: Record<StoryKind, Array<[StoryPhase, number]>> = {
+      submitted: [['sealed', 1100], ['send1', 1700]],
+      hod: [['hodReview', review], ['hodStamp', 1100], ['send2', 1700]],
+      admin: [['adminReview', review], ['adminStamp', 1100], ['send3', 1600], ['load', load], ['ready', 700]],
+      modify: [['modifyStamp', 1100], ['sendBack', 1700]],
+      reject: [['rejectStamp', 1200], ['rejected', 800]],
+      replay: [['draft', 1700], ['sealed', 1100], ['send1', 1700], ['hodReview', review], ['hodStamp', 1100], ['send2', 1700],
+               ['adminReview', review], ['adminStamp', 1100], ['send3', 1600], ['load', load], ['ready', 1800]]
+    };
     this.storyPulse.set(kind);
-    this.storyTimer = setTimeout(() => this.storyPulse.set('none'), 1800);
+    let t = 0;
+    seqs[kind].forEach(([ph, ms], i) => {
+      if (i === 0) this.storyPhase.set(ph);
+      else this.storyTimers.push(setTimeout(() => { this.storyPhase.set(ph); this.cdr.markForCheck(); }, t));
+      t += ms;
+    });
+    this.storyTimers.push(setTimeout(() => {
+      this.storyPhase.set('idle');
+      this.storyPulse.set('none');
+      if (kind === 'submitted') this.storyHold.set('hodReview');
+      this.cdr.markForCheck();
+    }, t));
+  }
+
+  /** Replays the whole journey for the selected request (or a sample sheet) - handy for Track view and demos. */
+  replayStory(): void {
+    this.storySnapshot.set([]);
+    this.triggerStoryPulse('replay');
+  }
+
+  private clearStoryTimers(): void {
+    this.storyTimers.forEach(clearTimeout);
+    this.storyTimers = [];
+  }
+
+  ngOnDestroy(): void {
+    this.clearStoryTimers();
   }
 
   goBack() {
@@ -430,15 +620,18 @@ export class MaterialRequests implements OnInit {
   }
 
   addLine() {
+    this.storyHold.set(null);
     this.draftLines.update((list) => [...list, { STOCK_ID: null, REQUEST_QTY: 1, REMARKS: '' }]);
   }
 
   removeLine(index: number) {
+    this.storyHold.set(null);
     if (this.draftLines().length <= 1) return;
     this.draftLines.update((list) => list.filter((_, i) => i !== index));
   }
 
   resetForm() {
+    this.storyHold.set(null);
     this.editingRequestId.set(null);
     this.editingModifyNote.set('');
     this.requestDate.set(this.todayIso());
@@ -504,7 +697,7 @@ export class MaterialRequests implements OnInit {
         return;
       }
       if (!this.requestableItems().some((it) => it.ITEM_ID === lines[i].STOCK_ID)) {
-        this.formError.set(`Row ${i + 1}: Selected item is low-stock, blocked, or unavailable for new requests.`);
+        this.formError.set(`Row ${i + 1}: Selected item is blocked or inactive.`);
         return;
       }
       const qtyErr = validateWholeQty(lines[i].REQUEST_QTY, `Row ${i + 1}: Request Qty`, 15, false);
@@ -575,6 +768,7 @@ export class MaterialRequests implements OnInit {
   }
 
   goToView(view: 'new' | 'approvals' | 'list') {
+    this.storyHold.set(null);
     this.router.navigate(['/material-requests', view]);
   }
 
@@ -678,6 +872,19 @@ export class MaterialRequests implements OnInit {
     return req.STATUS === 'MODIFY' && req.REQUESTED_BY === this.currentEmpCode();
   }
 
+  /** Only Stock OUT roles (ADMIN, ITEMISSUER, STOREKEEPER) can jump directly to Stock OUT for approved/partial requests. */
+  canStockOutRequest(req: MaterialRequestHeader): boolean {
+    return (
+      this.canIssueStock() &&
+      (req.STATUS === 'APPROVED' || req.STATUS === 'PARTIAL' || req.STATUS === 'PARTIALLY_ISSUED')
+    );
+  }
+
+  openInStockOut(requestId: number): void {
+    this.listInspectOpen.set(false);
+    void this.router.navigate(['/stock-out'], { queryParams: { requestId } });
+  }
+
   canCancelRequest(req: MaterialRequestHeader): boolean {
     const isCancellable = req.STATUS === 'PENDING_HOD' || req.STATUS === 'PENDING' || req.STATUS === 'MODIFY';
     return isCancellable && (req.REQUESTED_BY === this.currentEmpCode() || this.isAdmin());
@@ -695,6 +902,7 @@ export class MaterialRequests implements OnInit {
       return;
     }
 
+    this.storyFrom.set(req.STATUS === 'HOD_APPROVED' ? 'admin' : 'hod');
     this.requestService.requestModification(req.REQUEST_ID, remark).subscribe({
       next: (updated) => {
         this.applyRequestDetail(updated);
@@ -731,12 +939,14 @@ export class MaterialRequests implements OnInit {
     if (!req || (req.STATUS !== 'PENDING_HOD' && req.STATUS !== 'HOD_APPROVED')) return;
     this.formError.set('');
     const reason = this.approvalRemark().trim() || 'Rejected';
+    this.storyFrom.set(req.STATUS === 'HOD_APPROVED' ? 'admin' : 'hod');
 
     this.requestService
       .rejectRequest(req.REQUEST_ID, { reason, remark: reason })
       .subscribe({
         next: (updated) => {
           this.applyRequestDetail(updated);
+          this.triggerStoryPulse('reject');
           this.approvalRemark.set('');
           this.refreshRequests();
         },

@@ -81,6 +81,10 @@ export class MaterialReturns implements OnInit {
     );
   });
 
+  readonly isAdmin = computed(() => this.authService.hasRole('ADMIN'));
+  readonly isApprover = computed(() => this.authService.hasRole('APPROVER'));
+  readonly currentEmpCode = computed(() => this.authService.session()?.empCode ?? 0);
+
   activeView = signal<'new' | 'inspect' | 'list'>('list');
 
   departments = signal<Array<{ DEPARTMENT_ID: number; DEPARTMENT_NAME: string }>>([
@@ -253,11 +257,42 @@ export class MaterialReturns implements OnInit {
     return this.returns().filter((r) => r.STATUS === f);
   });
 
+  /** 3-stage Return Journey Tracker state for the selected return in Inspect view. */
+  returnTrackerState = computed(() => {
+    const status = this.selectedReturn()?.STATUS;
+    const isCancelled = status === 'CANCELLED';
+    const step =
+      status === 'APPROVED' ? 3 : status === 'RECEIVED' ? 2 : status === 'SUBMITTED' || status === 'DRAFT' ? 1 : 1;
+    const leftPct = step === 3 ? 92 : step === 2 ? 50 : 8;
+    const caption = isCancelled
+      ? 'Return Cancelled'
+      : status === 'APPROVED'
+      ? 'Admin Approved · Restocked'
+      : status === 'RECEIVED'
+      ? 'HOD Received · Awaiting Admin Approval'
+      : 'Submitted · Awaiting HOD Receipt';
+    return { step, leftPct, isCancelled, caption };
+  });
+
+  canMarkReceived(ret: InvMaterialReturn): boolean {
+    return (ret.STATUS === 'SUBMITTED' || ret.STATUS === 'DRAFT') && (this.isApprover() || this.isAdmin());
+  }
+
+  canApproveReturn(ret: InvMaterialReturn): boolean {
+    return ret.STATUS === 'RECEIVED' && this.isAdmin();
+  }
+
+  canCancelReturn(ret: InvMaterialReturn): boolean {
+    if (ret.STATUS === 'APPROVED' || ret.STATUS === 'CANCELLED') return false;
+    if (ret.CREATED_BY === this.currentEmpCode() && ret.STATUS !== 'RECEIVED') return true;
+    return this.isApprover() || this.isAdmin();
+  }
+
   inspectReturns = computed(() => {
     const f = this.inspectStatusFilter();
     const q = this.inspectSearch().trim().toLowerCase();
     return this.returns().filter((r) => {
-      if (f === 'PENDING' && r.STATUS !== 'DRAFT' && r.STATUS !== 'RECEIVED') return false;
+      if (f === 'PENDING' && r.STATUS !== 'SUBMITTED' && r.STATUS !== 'DRAFT' && r.STATUS !== 'RECEIVED') return false;
       if (f !== 'ALL' && f !== 'PENDING' && r.STATUS !== f) return false;
       if (!q) return true;
       const src = this.getSourceLabel(r).toLowerCase();
@@ -273,7 +308,7 @@ export class MaterialReturns implements OnInit {
   statusTabs = computed<SpotlightTabItem[]>(() => {
     const counts = this.statusCounts();
     const all = this.returns();
-    const statuses: ReturnStatus[] = ['DRAFT', 'RECEIVED', 'APPROVED', 'CANCELLED'];
+    const statuses: ReturnStatus[] = ['SUBMITTED', 'DRAFT', 'RECEIVED', 'APPROVED', 'CANCELLED'];
     return [
       { value: 'ALL', label: 'ALL', count: counts['ALL'] ?? all.length },
       ...statuses.map((st) => ({
@@ -417,8 +452,8 @@ export class MaterialReturns implements OnInit {
     this.draftLines.update((list) => list.filter((_, i) => i !== index));
   }
 
-  /** Enforces role rules, mandatory reason, 3dp precision, and employee returnable quantity caps before saving. */
-  saveReturn(status: 'DRAFT' | 'RECEIVED') {
+  /** Enforces role rules, mandatory reason, whole-number qty, and employee returnable caps before saving. */
+  saveReturn(status: 'DRAFT' | 'SUBMITTED' | 'RECEIVED' = 'SUBMITTED') {
     this.formError.set('');
     this.successMessage.set('');
 

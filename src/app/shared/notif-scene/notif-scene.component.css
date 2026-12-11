@@ -1,0 +1,204 @@
+:host {
+  display: contents;
+}
+
+.np-canvas {
+  position: absolute;
+  left: calc(50% - 330px);
+  top: calc(50% - 70px);
+  width: 420px;
+  height: 300px;
+  pointer-events: none;
+}
+
+.np-under {
+  z-index: 0;
+}
+
+.np-over {
+  z-index: 2;
+}
+
+/* Rolling count pip */
+.np-pip {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--np-pip, linear-gradient(180deg, rgb(132 118 255 / 0.95), rgb(92 78 235 / 0.95)));
+  box-shadow: var(
+    --np-pip-rim,
+    inset 0 0 0 1px rgb(220 214 255 / 0.55),
+    inset 0 1px 0 rgb(255 255 255 / 0.55),
+    0 4px 10px rgb(30 10 120 / 0.5)
+  );
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+}
+
+.np-pip b {
+  grid-area: 1 / 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Glass Peek Card */
+.np-peek {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  width: 270px;
+  border-radius: 18px;
+  padding: 12px 14px;
+  background: var(--np-glass);
+  backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: var(--np-rim);
+  color: var(--np-ink);
+  overflow: hidden;
+  cursor: pointer;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+  pointer-events: none;
+  outline: none;
+}
+
+.np-peek:focus-visible {
+  box-shadow: var(--np-rim), 0 0 0 2px rgb(var(--np-rgb, 124, 108, 255));
+}
+
+.np-peek::before {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: -40%;
+  height: 90%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: var(--np-leak);
+  opacity: var(--leak, 0);
+}
+
+.np-peek::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--np-grain-op, 0.28);
+  mix-blend-mode: var(--np-grain-blend, overlay);
+  pointer-events: none;
+  background-image: var(--np-grain);
+}
+
+:where(.np-peek) > * {
+  position: relative;
+  z-index: 2;
+}
+
+.np-peek-edge {
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: rgb(var(--np-rgb, 96, 165, 250));
+  box-shadow: 0 0 12px rgb(var(--np-rgb, 96, 165, 250) / 0.75);
+  z-index: 2;
+}
+
+.np-peek-body {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.np-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.np-peek-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgb(var(--np-rgb, 96, 165, 250));
+}
+
+.np-peek-more {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(var(--np-rgb, 96, 165, 250) / 0.16);
+  color: var(--np-ink);
+}
+
+.np-peek-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--np-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-peek-detail {
+  display: block;
+  font-size: 12px;
+  opacity: 0.72;
+  color: var(--np-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-peek-close {
+  border: 0;
+  background: transparent;
+  color: var(--np-ink);
+  opacity: 0.65;
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.np-peek-close:hover {
+  opacity: 1;
+  background: rgb(148 163 184 / 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-peek {
+    transition: opacity 0.2s ease;
+  }
+}
+
+@media (max-width: 600px) {
+  .np-peek {
+    position: fixed;
+    top: 74px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}

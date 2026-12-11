@@ -35,6 +35,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         if (err.status === 409) {
           return throwError(() => new Error(apiErr?.error?.message || 'Duplicate or conflicting record'));
         }
+        if (err.status === 429) {
+          return throwError(
+            () => new Error(apiErr?.error?.message || 'Too many requests. Please wait a few seconds and try again.')
+          );
+        }
         if (apiErr?.error?.message) {
           return throwError(() => new Error(apiErr.error!.message));
         }

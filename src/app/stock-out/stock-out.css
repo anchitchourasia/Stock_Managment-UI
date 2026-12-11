@@ -70,6 +70,39 @@
   border-bottom: 1px solid #f1f5f9;
 }
 
+.so-req-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.so-chip {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.so-chip.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+:host-context([data-theme="dark"]) .so-chip {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+}
+:host-context([data-theme="dark"]) .so-chip.active {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
 .form-field {
   display: flex;
   flex-direction: column;
@@ -84,6 +117,17 @@
 
 .req {
   color: #dc2626;
+}
+
+.no-spinner {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .form-field input,
@@ -281,14 +325,14 @@
 .so-truck-runner {
   position: absolute;
   bottom: 10px;
-  left: 8px;
+  left: 150px;
   transform: translateX(0);
   will-change: transform;
   z-index: 3;
 }
 
 .so-dispatch-lane.is-driving .so-truck-runner {
-  animation: soTruckDrive 3.1s cubic-bezier(0.32, 0.08, 0.72, 0.96) forwards;
+  animation: soTruckDrive 3.65s linear 0.35s both;
 }
 
 /* Parked gentle engine-idle hum; smooth cruise while driving */
@@ -334,7 +378,7 @@
 }
 
 .so-dispatch-lane.is-driving .so-wheel {
-  animation: soWheelSpin 0.36s linear infinite;
+  animation: soWheelAccel 4s cubic-bezier(0.45, 0, 0.85, 0.55) 0.35s both;
 }
 
 .so-puff {
@@ -400,9 +444,12 @@
 }
 
 @keyframes soTruckDrive {
-  0% { transform: translateX(0); opacity: 1; }
-  90% { opacity: 1; }
-  100% { transform: translateX(calc(100vw + 80px)); opacity: 0; }
+  0%   { transform: translateX(0) rotate(0deg); opacity: 1; }
+  12%  { transform: translateX(calc(100vw * 0.004)) rotate(-1.6deg); }
+  30%  { transform: translateX(calc(100vw * 0.05)) rotate(-0.8deg); }
+  55%  { transform: translateX(calc(100vw * 0.25)) rotate(-0.2deg); }
+  80%  { transform: translateX(calc(100vw * 0.6)) rotate(0deg); opacity: 1; }
+  100% { transform: translateX(calc(100vw + 80px)) rotate(0deg); opacity: 0; }
 }
 
 @keyframes soWheelSpin {
@@ -545,3 +592,130 @@ td.center {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================
+   CINEMATIC DISPATCH: loading -> departing -> arriving
+   ============================================================ */
+
+.so-lane-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 40% 90% at 20% 100%, rgba(250, 204, 21, 0.16), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.so-dispatch-lane.is-loading .so-lane-glow,
+.so-dispatch-lane.is-loaded .so-lane-glow { opacity: 1; }
+
+/* Dock pallet + crates */
+.so-pallet {
+  position: absolute;
+  left: 22px;
+  bottom: 12px;
+  width: 64px;
+  height: 36px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: flex-start;
+  gap: 2px 3px;
+  padding-bottom: 5px;
+}
+.so-pallet-base {
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  bottom: 0;
+  height: 5px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #a16207, #78350f);
+  box-shadow: 0 3px 5px rgba(0, 0, 0, 0.35);
+}
+.so-crate {
+  position: relative;
+  width: 19px;
+  height: 15px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #d6a25f, #a8742f);
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.so-crate::before { /* packing tape */
+  content: '';
+  position: absolute;
+  left: 8px; top: 0; bottom: 0;
+  width: 3px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.so-dispatch-lane.is-loading .so-crate {
+  animation: soCrateHop 0.95s cubic-bezier(0.45, 0, 0.35, 1) both;
+}
+@keyframes soCrateHop {
+  0%   { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+  35%  { transform: translate(46px, -36px) rotate(-10deg) scale(1); }
+  70%  { transform: translate(112px, -38px) rotate(4deg) scale(0.96); opacity: 1; }
+  100% { transform: translate(150px, -22px) rotate(0deg) scale(0.55); opacity: 0; }
+}
+
+/* Truck settles (suspension squat) as each crate lands */
+.so-dispatch-lane.is-loading .so-truck-wrap {
+  animation: soLoadBump 0.38s ease-out 1.05s both;
+}
+@keyframes soLoadBump {
+  0%   { transform: translateY(0); }
+  35%  { transform: translateY(1.8px); }
+  100% { transform: translateY(0); }
+}
+.so-dispatch-lane.is-loading .so-cargo-box { animation: soCargoGlow 0.4s ease-in-out infinite alternate; }
+
+/* Brake lights: lit while parked/loading/arriving, released when pulling away */
+.so-brake { opacity: 0.55; transition: opacity 0.3s ease; filter: drop-shadow(0 0 3px #ef4444); }
+.so-dispatch-lane.is-driving .so-brake { opacity: 0.12; filter: none; }
+
+/* Headlight pool on the asphalt */
+.so-pool { opacity: 0.1; transition: opacity 0.3s ease; }
+.so-dispatch-lane.is-driving .so-pool,
+.so-dispatch-lane.is-arriving .so-pool { opacity: 0.5; }
+
+/* Speed streaks only appear as speed builds */
+.so-dispatch-lane.is-driving .so-streak { animation: soStreakIn 4s ease-in 0.35s both; }
+@keyframes soStreakIn {
+  0%   { opacity: 0; transform: scaleX(0.2); }
+  40%  { opacity: 0.2; }
+  100% { opacity: 1; transform: scaleX(1.6); }
+}
+
+/* Wheels build revs from standstill (rotation eases in with the truck) */
+@keyframes soWheelAccel {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(5400deg); }
+}
+
+/* Next truck arrives: rolls in from the left, nose dips on braking, wheels wind down */
+.so-dispatch-lane.is-arriving .so-truck-runner {
+  animation: soTruckArrive 2s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.so-dispatch-lane.is-arriving .so-wheel {
+  animation: soWheelStop 2s cubic-bezier(0.1, 0.6, 0.3, 1) both;
+}
+.so-dispatch-lane.is-arriving .so-beam { opacity: 0.95; }
+.so-dispatch-lane.is-arriving .so-brake { opacity: 1; transition-delay: 1.3s; }
+.so-dispatch-lane.is-arriving .so-dust {
+  bottom: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(148, 163, 184, 0.5) 0%, rgba(148, 163, 184, 0.14) 60%, transparent 100%);
+  animation: soDustBillow 0.9s ease-out 3;
+}
+@keyframes soTruckArrive {
+  0%   { transform: translateX(-300px) rotate(0deg); opacity: 1; }
+  70%  { transform: translateX(-10px) rotate(0deg); }
+  86%  { transform: translateX(0) rotate(0.9deg); }
+  100% { transform: translateX(0) rotate(0deg); opacity: 1; }
+}
+@keyframes soWheelStop {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(900deg); }
+}
+
+/* Keep dispatch truck animations active even when OS/Edge power-saver or RDP enables prefers-reduced-motion. */

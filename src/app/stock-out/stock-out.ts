@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, computed, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -52,7 +52,7 @@ export interface StockOutDraftLine {
   templateUrl: './stock-out.html',
   styleUrl: './stock-out.css'
 })
-export class StockOut implements OnInit {
+export class StockOut implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private pendingQueryRequestId: number | null = null;
@@ -68,6 +68,7 @@ export class StockOut implements OnInit {
 
   outDate = signal(this.todayIso());
   requestId = signal<number | null>(null);
+  requestStatusFilter = signal<'ALL' | 'APPROVED' | 'PARTIALLY_ISSUED'>('ALL');
   outBy = signal<number | null>(this.authService.session()?.empCode ?? null);
   filterByItemMode = signal(false);
 
@@ -79,8 +80,15 @@ export class StockOut implements OnInit {
   submitting = signal(false);
   scanPulse = signal(false);
   dispatchCount = signal<number | null>(null);
+  /** Cinematic dispatch phases: crates load -> truck departs -> next truck arrives. */
+  dispatchPhase = signal<'idle' | 'loading' | 'departing' | 'arriving'>('idle');
+  /** Number of crates drawn on the pallet (max 5, one per issued line). */
+  crates = computed(() => {
+    const n = this.dispatchPhase() === 'idle' ? this.lines().filter((l) => !!l.ITEM_ID).length : this.dispatchCount() ?? 0;
+    return Array.from({ length: Math.min(n, 5) }, (_, i) => i);
+  });
   private scanTimer?: ReturnType<typeof setTimeout>;
-  private dispatchTimer?: ReturnType<typeof setTimeout>;
+  private dispatchTimers: ReturnType<typeof setTimeout>[] = [];
   formError = signal('');
   successMessage = signal('');
 
@@ -105,16 +113,28 @@ export class StockOut implements OnInit {
 
   loadData(): void {
     this.formError.set('');
+    const emptyReqPage = { content: [] as RequestSummary[], page: 0, size: 50, totalElements: 0, totalPages: 1, last: true };
     forkJoin({
       itemsPage: this.catalogService.getItems('', 0, 100),
       stockOutPage: this.inventoryService.getStockOut(0, 20),
       approvedPage: this.requestService.getRequests('APPROVED', null, 0, 50),
       partialPage: this.requestService
         .getRequests('PARTIAL', null, 0, 50)
-        .pipe(catchError(() => of({ content: [], page: 0, size: 50, totalElements: 0, totalPages: 1, last: true })))
+        .pipe(catchError(() => of(emptyReqPage))),
+      partiallyIssuedPage: this.requestService
+        .getRequests('PARTIALLY_ISSUED', null, 0, 50)
+        .pipe(catchError(() => of(emptyReqPage)))
     }).subscribe({
-      next: ({ itemsPage, stockOutPage, approvedPage, partialPage }) => {
-        const mergedReqs = [...approvedPage.content, ...partialPage.content];
+      next: ({ itemsPage, stockOutPage, approvedPage, partialPage, partiallyIssuedPage }) => {
+        const seenIds = new Set<number>();
+        const mergedReqs = [...approvedPage.content, ...partialPage.content, ...partiallyIssuedPage.content].filter(
+          (req) => {
+            if (seenIds.has(req.requestId)) return false;
+            if (req.status === 'ISSUED' || req.status === 'CANCELLED' || req.status === 'REJECTED') return false;
+            seenIds.add(req.requestId);
+            return true;
+          }
+        );
         this.approvedRequests.set(mergedReqs);
         this.preloadRequestDetails(mergedReqs);
         this.itemsCatalog.set(
@@ -148,18 +168,46 @@ export class StockOut implements OnInit {
   private requestDetailsMap = new Map<number, RequestResponse>();
   private requestDetailsVersion = signal(0);
 
-  /** Filters Request IDs by selected item only when the user picked an item directly (item-first mode). */
-  readonly filteredApprovedRequests = computed(() => {
+  /** Filters out any completely fulfilled requests, then applies status chips and item-first filtering. */
+  readonly unfulfilledRequests = computed(() => {
     this.requestDetailsVersion();
-    const all = this.approvedRequests();
-    if (!this.filterByItemMode()) return all;
+    return this.approvedRequests().filter((req) => {
+      if (req.status === 'ISSUED' || req.status === 'CANCELLED' || req.status === 'REJECTED') return false;
+      const detail = this.requestDetailsMap.get(req.requestId);
+      if (!detail) return true;
+      return (
+        detail.items?.some(
+          (it) => Math.max(0, (it.approvedQty || it.requestQty) - it.issuedQty) > 0
+        ) ?? false
+      );
+    });
+  });
+
+  readonly requestFilterCounts = computed(() => {
+    const list = this.unfulfilledRequests();
+    const approved = list.filter((r) => r.status === 'APPROVED').length;
+    const partial = list.filter((r) => r.status === 'PARTIAL' || r.status === 'PARTIALLY_ISSUED').length;
+    return { all: list.length, approved, partial };
+  });
+
+  readonly filteredApprovedRequests = computed(() => {
+    const statusFilter = this.requestStatusFilter();
+    const byStatus = this.unfulfilledRequests().filter((req) => {
+      if (statusFilter === 'APPROVED') return req.status === 'APPROVED';
+      if (statusFilter === 'PARTIALLY_ISSUED') {
+        return req.status === 'PARTIAL' || req.status === 'PARTIALLY_ISSUED';
+      }
+      return true;
+    });
+
+    if (!this.filterByItemMode()) return byStatus;
 
     const selectedIds = this.lines()
       .map((l) => Number(l.ITEM_ID))
       .filter((id) => id > 0);
-    if (selectedIds.length === 0) return all;
+    if (selectedIds.length === 0) return byStatus;
 
-    return all.filter((req) => {
+    return byStatus.filter((req) => {
       const detail = this.requestDetailsMap.get(req.requestId);
       if (!detail) return true;
       return (
@@ -169,6 +217,14 @@ export class StockOut implements OnInit {
       );
     });
   });
+
+  setRequestStatusFilter(filter: 'ALL' | 'APPROVED' | 'PARTIALLY_ISSUED'): void {
+    this.requestStatusFilter.set(filter);
+    const currentId = this.requestId();
+    if (currentId && !this.filteredApprovedRequests().some((r) => r.requestId === currentId)) {
+      this.onRequestSelected(null);
+    }
+  }
 
   /** Triggers a brief GPU-only scanner-beam sweep when a Request ID populates the form. */
   private triggerScanSweep(): void {
@@ -180,14 +236,40 @@ export class StockOut implements OnInit {
     });
   }
 
-  /** Plays a smooth 3.1s left-to-right dispatch truck run on the Stock OUT road when issue succeeds. */
+  /**
+   * Cinematic dispatch sequence on the Stock OUT road:
+   * 1) loading  – crates hop from the pallet into the cargo bay, truck squats on each load
+   * 2) departing – brake lights off, engine revs, truck accelerates out (ease-in, pitch, dust, light streaks)
+   * 3) arriving  – the next truck rolls in from the left and brakes to a stop at the bay
+   */
   private triggerDispatchTruck(count: number): void {
-    if (this.dispatchTimer) clearTimeout(this.dispatchTimer);
+    this.dispatchTimers.forEach(clearTimeout);
+    this.dispatchTimers = [];
+    this.dispatchPhase.set('idle');
     this.dispatchCount.set(null);
+
+    const crateCount = Math.min(count, 5);
+    const loadMs = 900 + crateCount * 380 + 300;
+    const departMs = 4000;
+    const arriveMs = 2000;
+
     requestAnimationFrame(() => {
       this.dispatchCount.set(count);
-      this.dispatchTimer = setTimeout(() => this.dispatchCount.set(null), 3200);
+      this.dispatchPhase.set('loading');
+      this.dispatchTimers.push(setTimeout(() => this.dispatchPhase.set('departing'), loadMs));
+      this.dispatchTimers.push(setTimeout(() => this.dispatchPhase.set('arriving'), loadMs + departMs));
+      this.dispatchTimers.push(
+        setTimeout(() => {
+          this.dispatchPhase.set('idle');
+          this.dispatchCount.set(null);
+        }, loadMs + departMs + arriveMs)
+      );
     });
+  }
+
+  ngOnDestroy(): void {
+    this.dispatchTimers.forEach(clearTimeout);
+    if (this.scanTimer) clearTimeout(this.scanTimer);
   }
 
   private preloadRequestDetails(reqs: RequestSummary[]): void {

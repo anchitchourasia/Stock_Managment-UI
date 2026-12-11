@@ -26,7 +26,33 @@
 
       <div class="form-field">
         <label>Request ID <span class="req">*</span></label>
-        <select *ngIf="approvedRequests().length > 0; else manualReqId" [ngModel]="requestId()" (ngModelChange)="onRequestSelected($event)">
+        <div class="so-req-filters" *ngIf="unfulfilledRequests().length > 0">
+          <button
+            type="button"
+            class="so-chip"
+            [class.active]="requestStatusFilter() === 'ALL'"
+            (click)="setRequestStatusFilter('ALL')"
+          >
+            All ({{ requestFilterCounts().all }})
+          </button>
+          <button
+            type="button"
+            class="so-chip"
+            [class.active]="requestStatusFilter() === 'APPROVED'"
+            (click)="setRequestStatusFilter('APPROVED')"
+          >
+            Approved ({{ requestFilterCounts().approved }})
+          </button>
+          <button
+            type="button"
+            class="so-chip"
+            [class.active]="requestStatusFilter() === 'PARTIALLY_ISSUED'"
+            (click)="setRequestStatusFilter('PARTIALLY_ISSUED')"
+          >
+            Partially Issued ({{ requestFilterCounts().partial }})
+          </button>
+        </div>
+        <select *ngIf="unfulfilledRequests().length > 0; else manualReqId" [ngModel]="requestId()" (ngModelChange)="onRequestSelected($event)">
           <option [ngValue]="null">
             {{ filteredApprovedRequests().length === 0 ? '— No matching approved/partial request —' : '— Select Approved / Partial Request —' }}
           </option>
@@ -38,6 +64,7 @@
           <input
             type="number"
             min="1"
+            class="no-spinner"
             [ngModel]="requestId()"
             (ngModelChange)="requestId.set($event)"
             placeholder="e.g. 1"
@@ -171,8 +198,10 @@
   <!-- Aesthetic Dispatch Road between Item Issue & Stock OUT Records -->
   <div
     class="so-dispatch-lane"
-    [class.is-driving]="dispatchCount() !== null"
-    [class.is-loaded]="!!requestId() && lines().length > 0 && dispatchCount() === null"
+    [class.is-loading]="dispatchPhase() === 'loading'"
+    [class.is-driving]="dispatchPhase() === 'departing'"
+    [class.is-arriving]="dispatchPhase() === 'arriving'"
+    [class.is-loaded]="!!requestId() && lines().length > 0 && dispatchPhase() === 'idle'"
     aria-hidden="true"
   >
     <div class="so-lane-curb"></div>
@@ -181,15 +210,31 @@
     <div class="so-dispatch-tag">
       <span class="so-tag-dot"></span>
       <ng-container *ngIf="dispatchCount() as count; else parkedLabel">
-        Dispatched · {{ count }} item(s) issued
+        <ng-container [ngSwitch]="dispatchPhase()">
+          <ng-container *ngSwitchCase="'loading'">Loading cargo · {{ count }} item(s)…</ng-container>
+          <ng-container *ngSwitchCase="'departing'">Dispatched · {{ count }} item(s) issued</ng-container>
+          <ng-container *ngSwitchDefault>Next truck arriving…</ng-container>
+        </ng-container>
       </ng-container>
       <ng-template #parkedLabel>
         {{ requestId() && lines().length > 0 ? 'Cargo Loaded · REQ ' + requestId() : 'Ready at Dispatch Bay' }}
       </ng-template>
     </div>
 
+    <div class="so-lane-glow"></div>
+
+    <!-- Dock pallet: one crate per issued line, hops into the truck while loading -->
+    <div class="so-pallet" *ngIf="dispatchPhase() === 'loading' || (dispatchPhase() === 'idle' && crates().length > 0)">
+      <span
+        class="so-crate"
+        *ngFor="let c of crates(); let i = index"
+        [style.animation-delay.ms]="i * 380 + 250"
+      ></span>
+      <span class="so-pallet-base"></span>
+    </div>
+
     <div class="so-truck-runner">
-      <div class="so-truck-wrap">
+      <div class="so-truck-wrap" [style.animationIterationCount]="dispatchPhase() === 'loading' ? crates().length : null">
         <span class="so-streak s1"></span>
         <span class="so-streak s2"></span>
         <span class="so-dust d1"></span>
@@ -220,7 +265,8 @@
 
           <ellipse cx="64" cy="54" rx="50" ry="4" fill="#0f172a" opacity="0.22" />
           <polygon class="so-beam" points="113,34 132,24 132,46 113,40" fill="url(#soHeadlight)" />
-          <rect x="13" y="37" width="3.5" height="5" rx="1.5" fill="#ef4444" />
+          <rect class="so-brake" x="13" y="37" width="3.5" height="5" rx="1.5" fill="#ef4444" />
+          <ellipse class="so-pool" cx="124" cy="52" rx="20" ry="2.6" fill="#fef08a" />
 
           <circle cx="9" cy="43" r="3" class="so-puff p1" />
           <circle cx="3" cy="39" r="2.2" class="so-puff p2" />
@@ -238,6 +284,8 @@
 
           <path d="M84 20h15.5c2.2 0 4.2 1.1 5.4 2.9L113 34v10H84V20z" fill="url(#soCabBody)" stroke="rgba(255,255,255,0.24)" stroke-width="1" />
           <path d="M88 23h10.5c1.2 0 2.3.6 3 1.6L107.5 32H88V23z" fill="url(#soGlass)" />
+          <circle cx="96" cy="27.4" r="2.5" fill="#0f172a" opacity="0.72" />
+          <path d="M92 32c0-2.2 1.8-3.4 4-3.4s4 1.2 4 3.4z" fill="#0f172a" opacity="0.72" />
           <rect x="85.5" y="26" width="2" height="6" rx="1" fill="#0f172a" />
           <rect x="88" y="35" width="4.5" height="1.8" rx="0.9" fill="#bfdbfe" />
           <rect x="109" y="34" width="4.5" height="4" rx="1.5" fill="#fef08a" />

@@ -1,6 +1,9 @@
 <section class="audit-logs">
   <div class="al-header">
-    <h1>Audit Logs</h1>
+    <div class="al-header-title">
+      <h1>Audit Logs</h1>
+      <span class="count-pill">{{ totalElements() }} records</span>
+    </div>
     <div class="al-header-actions">
       <button type="button" class="btn-excel" [disabled]="filteredLogs().length === 0" (click)="exportExcel()">
         Export Excel
@@ -29,7 +32,7 @@
         <label>Action Type</label>
         <select [ngModel]="selectedActionType()" (ngModelChange)="onActionChange($event)">
           <option value="ALL">All Actions</option>
-          <option *ngFor="let a of actionTypes" [value]="a">{{ a }}</option>
+          <option *ngFor="let a of availableActionTypes()" [value]="a">{{ a }}</option>
         </select>
       </div>
 
@@ -37,7 +40,7 @@
         <label>Table Name</label>
         <select [ngModel]="selectedTableName()" (ngModelChange)="onTableChange($event)">
           <option value="ALL">All Tables</option>
-          <option *ngFor="let t of tableNames" [value]="t">{{ t }}</option>
+          <option *ngFor="let t of availableTableNames()" [value]="t">{{ t }}</option>
         </select>
       </div>
 
@@ -48,6 +51,16 @@
           [ngModel]="userIdFilter()"
           (ngModelChange)="onUserIdChange($event)"
           placeholder="EMP_CODE"
+        />
+      </div>
+
+      <div class="filter-field">
+        <label>Record ID</label>
+        <input
+          type="text"
+          [ngModel]="recordIdFilter()"
+          (ngModelChange)="onRecordIdChange($event)"
+          placeholder="e.g. 44"
         />
       </div>
 
@@ -91,6 +104,27 @@
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <!-- Pagination -->
+    <div class="al-pagination" *ngIf="totalElements() > 0">
+      <div class="al-page-info">
+        Showing {{ filteredLogs().length }} of {{ totalElements() }} records · Page {{ currentPage() + 1 }} of {{ totalPages() }}
+      </div>
+      <div class="al-page-controls">
+        <label class="al-size-label">
+          Rows:
+          <select [ngModel]="pageSize()" (ngModelChange)="onPageSizeChange($event)">
+            <option *ngFor="let opt of pageSizeOptions" [value]="opt">{{ opt }}</option>
+          </select>
+        </label>
+        <button type="button" class="btn-secondary btn-sm" [disabled]="currentPage() === 0 || loading()" (click)="goToPage(currentPage() - 1)">
+          &larr; Prev
+        </button>
+        <button type="button" class="btn-secondary btn-sm" [disabled]="isLastPage() || loading()" (click)="goToPage(currentPage() + 1)">
+          Next &rarr;
+        </button>
+      </div>
     </div>
   </div>
 </section>

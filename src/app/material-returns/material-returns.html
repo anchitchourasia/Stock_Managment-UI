@@ -228,12 +228,12 @@
         <button type="button" class="btn-secondary" [disabled]="submitting()" (click)="saveReturn('DRAFT')">
           Save Draft
         </button>
-        <button type="button" class="btn-primary" [disabled]="submitting()" (click)="saveReturn('RECEIVED')">
-          Receive Return
+        <button type="button" class="btn-primary" [disabled]="submitting()" (click)="saveReturn('SUBMITTED')">
+          Submit Return
         </button>
       </ng-container>
       <ng-template #requesterSubmit>
-        <button type="button" class="btn-primary" [disabled]="submitting()" (click)="saveReturn('DRAFT')">
+        <button type="button" class="btn-primary" [disabled]="submitting()" (click)="saveReturn('SUBMITTED')">
           Submit Return
         </button>
       </ng-template>
@@ -262,7 +262,8 @@
           (ngModelChange)="inspectStatusFilter.set($event)"
         >
           <option value="ALL">All Statuses</option>
-          <option value="PENDING">Pending (Draft / Received)</option>
+          <option value="PENDING">Pending (Submitted / Draft / Received)</option>
+          <option value="SUBMITTED">SUBMITTED</option>
           <option value="DRAFT">DRAFT</option>
           <option value="RECEIVED">RECEIVED</option>
           <option value="APPROVED">APPROVED</option>
@@ -295,6 +296,25 @@
       <div class="card-head">
         <h3>{{ ret.RETURN_NUMBER }}</h3>
         <span class="status-pill" [ngClass]="ret.STATUS.toLowerCase()">{{ ret.STATUS }}</span>
+      </div>
+
+      <!-- 3-Stage Return Journey Tracker -->
+      <div
+        class="mret-tracker"
+        [class.is-cancelled]="returnTrackerState().isCancelled"
+        [class.is-approved]="returnTrackerState().step === 3"
+      >
+        <div class="mret-steps">
+          <span [class.active]="returnTrackerState().step >= 1">1. Submitted</span>
+          <span [class.active]="returnTrackerState().step >= 2">2. HOD Received</span>
+          <span [class.active]="returnTrackerState().step >= 3">3. Admin Approved</span>
+        </div>
+        <div class="mret-track">
+          <div class="mret-track-fill" [style.width.%]="returnTrackerState().leftPct"></div>
+          <div class="mret-track-orb" [style.left.%]="returnTrackerState().leftPct">
+            <span>{{ returnTrackerState().caption }}</span>
+          </div>
+        </div>
       </div>
 
       <div class="detail-meta">
@@ -331,12 +351,12 @@
         </table>
       </div>
 
-      <div class="status-actions" *ngIf="(ret.STATUS === 'DRAFT' || ret.STATUS === 'RECEIVED') && canReviewReturns()">
-        <button type="button" class="btn-danger" (click)="confirmCancelOpen.set(true)">
+      <div class="status-actions" *ngIf="canCancelReturn(ret) || canMarkReceived(ret) || canApproveReturn(ret)">
+        <button *ngIf="canCancelReturn(ret)" type="button" class="btn-danger" (click)="confirmCancelOpen.set(true)">
           Cancel Return
         </button>
         <button
-          *ngIf="ret.STATUS === 'DRAFT'"
+          *ngIf="canMarkReceived(ret)"
           type="button"
           class="btn-primary"
           (click)="updateReturnStatus(ret.RETURN_ID, 'RECEIVED')"
@@ -344,7 +364,7 @@
           Mark Received
         </button>
         <button
-          *ngIf="ret.STATUS === 'RECEIVED'"
+          *ngIf="canApproveReturn(ret)"
           type="button"
           class="btn-success"
           (click)="updateReturnStatus(ret.RETURN_ID, 'APPROVED')"
