@@ -89,6 +89,9 @@ export class StockOut implements OnInit, OnDestroy {
   });
   private scanTimer?: ReturnType<typeof setTimeout>;
   private dispatchTimers: ReturnType<typeof setTimeout>[] = [];
+  private quietSyncTimers: ReturnType<typeof setTimeout>[] = [];
+  private readonly recentIssuesStorageKey = 'ims_stockout_recent_issues';
+  private readonly recentIssuesTtlMs = 60_000;
   formError = signal('');
   successMessage = signal('');
 
@@ -137,6 +140,7 @@ export class StockOut implements OnInit, OnDestroy {
         );
         this.approvedRequests.set(mergedReqs);
         this.preloadRequestDetails(mergedReqs);
+        this.scheduleQuietSyncIfNeeded(mergedReqs);
         this.itemsCatalog.set(
           itemsPage.content.map((it) => ({
             ITEM_ID: it.id,
@@ -269,6 +273,7 @@ export class StockOut implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.dispatchTimers.forEach(clearTimeout);
+    this.quietSyncTimers.forEach(clearTimeout);
     if (this.scanTimer) clearTimeout(this.scanTimer);
   }
 
@@ -284,7 +289,7 @@ export class StockOut implements OnInit, OnDestroy {
       this.requestDetailsMap.clear();
       for (const d of details) {
         if (d) {
-          this.requestDetailsMap.set(d.requestId, d);
+          this.requestDetailsMap.set(d.requestId, this.applyRecentIssueFloor(d));
         }
       }
       this.requestDetailsVersion.update((v) => v + 1);
@@ -307,9 +312,10 @@ export class StockOut implements OnInit, OnDestroy {
 
     this.requestService.getRequestById(id).subscribe({
       next: (detail) => {
-        this.requestDetailsMap.set(detail.requestId, detail);
+        const syncedDetail = this.applyRecentIssueFloor(detail);
+        this.requestDetailsMap.set(syncedDetail.requestId, syncedDetail);
         this.requestDetailsVersion.update((v) => v + 1);
-        const remainingItems = (detail.items ?? []).filter(
+        const remainingItems = (syncedDetail.items ?? []).filter(
           (it) => Math.max(0, (it.approvedQty || it.requestQty) - it.issuedQty) > 0
         );
         if (remainingItems.length === 0) {
@@ -614,6 +620,7 @@ export class StockOut implements OnInit, OnDestroy {
     this.inventoryService.issueStock(payload).subscribe({
       next: (created) => {
         this.saveIssuedBatchMeta(reqId, created, manualByItem);
+        this.recordOptimisticIssue(reqId, currentLines);
         this.submitting.set(false);
         this.successMessage.set(`${created.length} Stock OUT line(s) issued successfully.`);
         this.triggerDispatchTruck(created.length);
@@ -623,6 +630,155 @@ export class StockOut implements OnInit, OnDestroy {
         this.submitting.set(false);
         this.formError.set(err.message || 'Failed to issue stock.');
       }
+    });
+  }
+
+  /**
+   * Immediately records issued quantities in-memory and in sessionStorage so a request
+   * whose backend status is still propagating disappears from the Request ID dropdown right away.
+   */
+  private recordOptimisticIssue(requestId: number, issuedLines: StockOutDraftLine[]): void {
+    const issuedByItem = new Map<number, number>();
+    for (const line of issuedLines) {
+      const itemId = Number(line.ITEM_ID);
+      const qty = Number(line.QUANTITY_OUT) || 0;
+      if (itemId > 0 && qty > 0) {
+        issuedByItem.set(itemId, roundQty3dp((issuedByItem.get(itemId) ?? 0) + qty));
+      }
+    }
+    if (issuedByItem.size === 0) return;
+
+    const existingDetail = this.requestDetailsMap.get(requestId);
+    const floorItems: Record<string, number> = {};
+
+    if (existingDetail) {
+      const updatedItems = (existingDetail.items ?? []).map((it) => {
+        const delta = issuedByItem.get(it.stockId) ?? 0;
+        const nextIssued = roundQty3dp((Number(it.issuedQty) || 0) + delta);
+        if (delta > 0) {
+          floorItems[String(it.stockId)] = nextIssued;
+        }
+        return { ...it, issuedQty: nextIssued };
+      });
+      this.requestDetailsMap.set(requestId, { ...existingDetail, items: updatedItems });
+      this.requestDetailsVersion.update((v) => v + 1);
+    } else {
+      for (const [itemId, qty] of issuedByItem.entries()) {
+        floorItems[String(itemId)] = qty;
+      }
+    }
+
+    const store = this.readRecentIssuesMap();
+    const prevItems = store[String(requestId)]?.items ?? {};
+    for (const [key, val] of Object.entries(prevItems)) {
+      if (!(key in floorItems)) {
+        floorItems[key] = val;
+      } else {
+        floorItems[key] = Math.max(floorItems[key], val);
+      }
+    }
+    store[String(requestId)] = {
+      expiresAt: Date.now() + this.recentIssuesTtlMs,
+      items: floorItems
+    };
+    this.writeRecentIssuesMap(store);
+  }
+
+  private applyRecentIssueFloor(detail: RequestResponse): RequestResponse {
+    const store = this.readRecentIssuesMap();
+    const entry = store[String(detail.requestId)];
+    if (!entry) return detail;
+
+    let backendCaughtUp = detail.status === 'ISSUED' || detail.status === 'CANCELLED' || detail.status === 'REJECTED';
+    if (!backendCaughtUp) {
+      backendCaughtUp = Object.entries(entry.items).every(([itemIdStr, minIssued]) => {
+        const item = detail.items?.find((it) => it.stockId === Number(itemIdStr));
+        return !item || (Number(item.issuedQty) || 0) >= minIssued;
+      });
+    }
+
+    if (backendCaughtUp) {
+      delete store[String(detail.requestId)];
+      this.writeRecentIssuesMap(store);
+      return detail;
+    }
+
+    return {
+      ...detail,
+      items: (detail.items ?? []).map((it) => {
+        const floor = entry.items[String(it.stockId)];
+        if (floor === undefined) return it;
+        return { ...it, issuedQty: Math.max(Number(it.issuedQty) || 0, floor) };
+      })
+    };
+  }
+
+  private readRecentIssuesMap(): Record<string, { expiresAt: number; items: Record<string, number> }> {
+    try {
+      const raw = sessionStorage.getItem(this.recentIssuesStorageKey);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, { expiresAt: number; items: Record<string, number> }>;
+      const now = Date.now();
+      const cleaned: Record<string, { expiresAt: number; items: Record<string, number> }> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v && typeof v.expiresAt === 'number' && v.expiresAt > now && v.items) {
+          cleaned[k] = v;
+        }
+      }
+      return cleaned;
+    } catch {
+      return {};
+    }
+  }
+
+  private writeRecentIssuesMap(map: Record<string, { expiresAt: number; items: Record<string, number> }>): void {
+    try {
+      if (Object.keys(map).length === 0) {
+        sessionStorage.removeItem(this.recentIssuesStorageKey);
+      } else {
+        sessionStorage.setItem(this.recentIssuesStorageKey, JSON.stringify(map));
+      }
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+
+  /** Re-syncs request statuses quietly in the background if a recently-issued request is still pending backend propagation. */
+  private scheduleQuietSyncIfNeeded(reqs: RequestSummary[]): void {
+    this.quietSyncTimers.forEach(clearTimeout);
+    this.quietSyncTimers = [];
+    const store = this.readRecentIssuesMap();
+    const hasPendingSync = reqs.some((r) => Boolean(store[String(r.requestId)]));
+    if (!hasPendingSync) return;
+
+    for (const delayMs of [1500, 3500]) {
+      this.quietSyncTimers.push(
+        setTimeout(() => this.refreshRequestsQuietly(), delayMs)
+      );
+    }
+  }
+
+  private refreshRequestsQuietly(): void {
+    const emptyReqPage = { content: [] as RequestSummary[], page: 0, size: 50, totalElements: 0, totalPages: 1, last: true };
+    forkJoin({
+      approvedPage: this.requestService.getRequests('APPROVED', null, 0, 50).pipe(catchError(() => of(emptyReqPage))),
+      partialPage: this.requestService.getRequests('PARTIAL', null, 0, 50).pipe(catchError(() => of(emptyReqPage))),
+      partiallyIssuedPage: this.requestService
+        .getRequests('PARTIALLY_ISSUED', null, 0, 50)
+        .pipe(catchError(() => of(emptyReqPage)))
+    }).subscribe(({ approvedPage, partialPage, partiallyIssuedPage }) => {
+      const seenIds = new Set<number>();
+      const mergedReqs = [...approvedPage.content, ...partialPage.content, ...partiallyIssuedPage.content].filter(
+        (req) => {
+          if (seenIds.has(req.requestId)) return false;
+          if (req.status === 'ISSUED' || req.status === 'CANCELLED' || req.status === 'REJECTED') return false;
+          seenIds.add(req.requestId);
+          return true;
+        }
+      );
+      this.approvedRequests.set(mergedReqs);
+      this.preloadRequestDetails(mergedReqs);
+      this.cdr.markForCheck();
     });
   }
 

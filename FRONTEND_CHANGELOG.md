@@ -723,6 +723,20 @@ A running record of all frontend bug fixes, behavior changes, and backend contra
 
 ---
 
+## Issue-49 — Stock OUT: Immediate Request Dropdown Removal & Propagation Sync
+- **Date:** 2026-12-12
+- **Module:** Stock OUT (`src/app/stock-out/stock-out.ts`)
+- **Problem:**
+  - After issuing stock for a request, the same `Request ID` remained visible in the Stock OUT dropdown until multiple manual refreshes because `request-service` status/issued-qty propagation lagged behind `inventory-service` `POST /stock-out`.
+- **Frontend Changes:**
+  - `src/app/stock-out/stock-out.ts`:
+    - Added `recordOptimisticIssue()` on `issueStock()` success to immediately increment `issuedQty` in `requestDetailsMap` (removing fully issued requests from `unfulfilledRequests` at once) and persist a 60s `sessionStorage` floor (`ims_stockout_recent_issues`) so even immediate manual refreshes do not resurrect stale quantities.
+    - Added `applyRecentIssueFloor()` in `preloadRequestDetails()` and `onRequestSelected()` to enforce the floor until the backend catches up, and `scheduleQuietSyncIfNeeded()` / `refreshRequestsQuietly()` to automatically re-sync request statuses in the background at `1.5s` and `3.5s`.
+- **Verification:**
+  - `npx tsc --noEmit` passed.
+
+---
+
 ## Flagged / Pending Follow-Ups
 - **Server-Side `RETURN_NUMBER` Generation (`request-service` + `material-returns`):**
   - Currently `RET-YYYY-XXXX` is generated client-side in `material-returns.ts`, which can cause `409 CONFLICT` if two users submit concurrently. Move `RETURN_NUMBER` generation to `request-service` (like `ITM-XXXX` in `catalog-service`) after team discussion.
