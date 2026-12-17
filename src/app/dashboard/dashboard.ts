@@ -180,6 +180,8 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   isSidebarCollapsed = false;
   isMobileSidebarOpen = false;
   openSubmenus: Record<string, boolean> = {
+    'stock-in': false,
+    'stock-out': false,
     requests: false,
     returns: false
   };
@@ -209,7 +211,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
     { label: 'Dashboard Overview', category: 'Page', route: '/dashboard' },
     { label: 'Item Master (Inventory)', category: 'Page', route: '/inventory', roles: ['ADMIN', 'APPROVER', 'ITEMISSUER', 'ITEMRECEIVER', 'STOREKEEPER', 'AUDITOR'] },
     { label: 'Stock IN (FIFO Receipts)', category: 'Page', route: '/stock-in', roles: ['ADMIN', 'ITEMRECEIVER', 'STOREKEEPER'] },
-    { label: 'Stock OUT (FIFO Issue)', category: 'Page', route: '/stock-out', roles: ['ADMIN', 'ITEMISSUER', 'STOREKEEPER'] },
+    { label: 'Dispatch (FIFO Issue)', category: 'Page', route: '/stock-out', roles: ['ADMIN', 'ITEMISSUER', 'STOREKEEPER'] },
     { label: 'Material Requests & Approvals', category: 'Page', route: '/material-requests' },
     { label: 'Material Returns', category: 'Page', route: '/material-returns' },
     { label: 'Audit Logs', category: 'Page', route: '/audit-logs', roles: ['ADMIN', 'APPROVER', 'AUDITOR'] },
@@ -228,8 +230,26 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
   menuItems: MenuItem[] = [
     { name: 'Dashboard', key: 'dashboard', route: '/dashboard' },
     { name: 'Inventory', key: 'inventory', route: '/inventory', roles: ['ADMIN', 'APPROVER', 'ITEMISSUER', 'ITEMRECEIVER', 'STOREKEEPER', 'AUDITOR'] },
-    { name: 'Stock IN', key: 'stock-in', route: '/stock-in', roles: ['ADMIN', 'ITEMRECEIVER', 'STOREKEEPER'] },
-    { name: 'Stock OUT', key: 'stock-out', route: '/stock-out', roles: ['ADMIN', 'ITEMISSUER', 'STOREKEEPER'] },
+    {
+      name: 'Stock IN',
+      key: 'stock-in',
+      route: '/stock-in',
+      roles: ['ADMIN', 'ITEMRECEIVER', 'STOREKEEPER'],
+      children: [
+        { name: 'Receive Stock', route: '/stock-in' },
+        { name: 'Stock IN Records', route: '/stock-in/records' }
+      ]
+    },
+    {
+      name: 'Dispatch',
+      key: 'stock-out',
+      route: '/stock-out',
+      roles: ['ADMIN', 'ITEMISSUER', 'STOREKEEPER'],
+      children: [
+        { name: 'Issue Stock', route: '/stock-out' },
+        { name: 'Dispatch Records', route: '/stock-out/records' }
+      ]
+    },
     {
       name: 'Material Requests',
       key: 'requests',
@@ -503,7 +523,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
           const suggestion =
             daysLeft <= 7
               ? 'Urgent: Issue via FIFO immediately'
-              : 'Prioritize in next Stock OUT';
+              : 'Prioritize in next Dispatch';
           return {
             itemName: e.itemName,
             itemCode: e.itemCode,
@@ -632,7 +652,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
 
   toggleSubmenu(item: MenuItem) {
     if (this.isSidebarCollapsed && item.route) {
-      this.navigateTo(`${item.route}/list`);
+      this.navigateTo(item.children?.[0]?.route ?? item.route);
       return;
     }
     this.openSubmenus[item.key] = !this.openSubmenus[item.key];
@@ -938,7 +958,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
           const isPartial = r.status === 'PARTIAL' || r.status === 'PARTIALLY_ISSUED';
           const meta = reqMeta(r, 'issue');
           push(
-            `${isPartial ? 'Partial Issue Pending' : 'Ready for Stock OUT'} · REQ ${r.requestId}`,
+            `${isPartial ? 'Partial Issue Pending' : 'Ready for Dispatch'} · REQ ${r.requestId}`,
             `${deptLabel(r)} · Issue approved items`,
             '/stock-out',
             meta.ts,
@@ -985,7 +1005,7 @@ export class Dashboard implements OnInit, AfterViewInit, OnDestroy {
             PENDING_HOD: 'Awaiting HOD approval',
             MODIFY: 'Modification requested · Click to edit',
             HOD_APPROVED: 'HOD confirmed · Awaiting Admin',
-            APPROVED: 'Approved · Ready for Stock OUT',
+            APPROVED: 'Approved · Ready for Dispatch',
             PARTIAL: 'Partially issued by Store',
             PARTIALLY_ISSUED: 'Partially issued by Store',
             ISSUED: 'Items issued by Store',

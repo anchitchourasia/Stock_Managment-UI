@@ -1,8 +1,9 @@
 import { ChangeDetectorRef, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, ActivatedRoute } from '@angular/router';
 import { forkJoin } from 'rxjs';
+import { AuthService } from '../services/auth.service';
 import { CatalogService } from '../services/catalog.service';
 import { InventoryService, ReceiveStockRequest, StockInResponse } from '../services/inventory.service';
 import { exportRowsToExcel } from '../shared/excel-export';
@@ -22,6 +23,8 @@ export interface StockInRecord {
   TOTAL_VALUE: number;
   REMAINING_QTY: number;
   EXPIRY_DATE: string | null;
+  BATCH_STATUS: string;
+  EXPIRED_QTY: number;
   INVOICE_NO: string | null;
   INVOICE_FILE: string | null;
   BATCH_QR_CODE: string;
@@ -47,10 +50,17 @@ export interface StockInDraftLine {
 })
 export class StockIn implements OnInit {
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly authService = inject(AuthService);
   private readonly catalogService = inject(CatalogService);
   private readonly inventoryService = inject(InventoryService);
 
+  readonly canReconcileExpired = computed(() =>
+    this.authService.hasAnyRole('ADMIN', 'STOREKEEPER', 'AUDITOR')
+  );
+
+  activeView = signal<'receive' | 'records'>('receive');
   itemsCatalog = signal<Array<{ ITEM_ID: number; ITEM_CODE: string; ITEM_NAME: string; DEFAULT_RATE: number }>>([]);
   vendors = signal<Array<{ VENDOR_ID: number; VENDOR_NAME: string }>>([]);
 
@@ -67,6 +77,7 @@ export class StockIn implements OnInit {
   batches = signal<StockInRecord[]>([]);
   loading = signal(false);
   submitting = signal(false);
+  reconciling = signal(false);
   scanPulse = signal(false);
   private scanTimer?: ReturnType<typeof setTimeout>;
   formError = signal('');
@@ -78,6 +89,10 @@ export class StockIn implements OnInit {
   );
 
   ngOnInit(): void {
+    this.route.data.subscribe((data) => {
+      this.activeView.set(data['view'] === 'records' ? 'records' : 'receive');
+      this.cdr.markForCheck();
+    });
     this.loadData();
   }
 
@@ -116,6 +131,14 @@ export class StockIn implements OnInit {
 
   goBack() {
     this.router.navigate(['/dashboard']);
+  }
+
+  goToRecords() {
+    this.router.navigate(['/stock-in/records']);
+  }
+
+  goToReceive() {
+    this.router.navigate(['/stock-in']);
   }
 
   addLine() {
@@ -279,6 +302,27 @@ export class StockIn implements OnInit {
     });
   }
 
+  reconcileExpiredBatches() {
+    if (this.reconciling() || !this.canReconcileExpired()) return;
+    this.formError.set('');
+    this.successMessage.set('');
+    this.reconciling.set(true);
+
+    this.inventoryService.reconcileExpired().subscribe({
+      next: () => {
+        this.reconciling.set(false);
+        this.successMessage.set('Expired batches reconciled and audit logs updated.');
+        this.loadData();
+        this.cdr.markForCheck();
+      },
+      error: (err: Error) => {
+        this.reconciling.set(false);
+        this.formError.set(err.message || 'Failed to reconcile expired batches.');
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
   private mapRecord(
     b: StockInResponse,
     vendorsList: Array<{ VENDOR_ID: number; VENDOR_NAME: string }>
@@ -298,6 +342,8 @@ export class StockIn implements OnInit {
       TOTAL_VALUE: b.totalValue,
       REMAINING_QTY: b.remainingQty,
       EXPIRY_DATE: b.expiryDate,
+      BATCH_STATUS: (b.batchStatus ?? 'ACTIVE').toUpperCase(),
+      EXPIRED_QTY: b.expiredQty ?? 0,
       INVOICE_NO: b.invoiceNo,
       INVOICE_FILE: b.invoiceFile,
       BATCH_QR_CODE: b.batchQrCode,
@@ -332,6 +378,8 @@ export class StockIn implements OnInit {
       'Rate (INR)': b.RATE,
       'Total Value (INR)': b.TOTAL_VALUE,
       'Expiry Date': b.EXPIRY_DATE ?? '',
+      'Batch Status': b.BATCH_STATUS,
+      'Expired Qty': b.EXPIRED_QTY,
       'Invoice No': b.INVOICE_NO ?? '',
       'Batch QR': b.BATCH_QR_CODE,
       'QR Printed': b.QR_PRINTED_FLAG

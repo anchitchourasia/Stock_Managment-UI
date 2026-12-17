@@ -47,6 +47,7 @@ export class AuditLogs implements OnInit {
     'RECEIVED',
     'STOCK_IN',
     'STOCK_OUT',
+    'BATCH_EXPIRED',
     'INSERT',
     'UPDATE'
   ];

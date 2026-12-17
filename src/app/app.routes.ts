@@ -27,10 +27,22 @@ export const routes: Routes = [
         data: { roles: ['ADMIN', 'ITEMRECEIVER', 'STOREKEEPER'] }
       },
       {
+        path: 'stock-in/records',
+        component: StockIn,
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN', 'ITEMRECEIVER', 'STOREKEEPER'], view: 'records' }
+      },
+      {
         path: 'stock-out',
         component: StockOut,
         canActivate: [roleGuard],
         data: { roles: ['ADMIN', 'ITEMISSUER', 'STOREKEEPER'] }
+      },
+      {
+        path: 'stock-out/records',
+        component: StockOut,
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN', 'ITEMISSUER', 'STOREKEEPER'], view: 'records' }
       },
       { path: 'material-requests', redirectTo: 'material-requests/list', pathMatch: 'full' },
       { path: 'material-requests/:view', component: MaterialRequests, canActivate: [roleGuard] },

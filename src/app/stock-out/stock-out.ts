@@ -5,10 +5,11 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 import { CatalogService } from '../services/catalog.service';
-import { InventoryService, StockOutRequest, StockOutResponse } from '../services/inventory.service';
+import { InventoryService, StockInResponse, StockOutRequest, StockOutResponse } from '../services/inventory.service';
 import { RequestResponse, RequestService, RequestSummary } from '../services/request.service';
 import { exportRowsToExcel } from '../shared/excel-export';
 import { roundQty3dp, validateWholeQty } from '../shared/qty-validation';
+import { TrackerHistoryItem, WorkflowTrackerComponent } from '../shared/workflow-tracker/workflow-tracker';
 
 export interface StockOutRecord {
   STOCK_OUT_ID: number;
@@ -22,6 +23,17 @@ export interface StockOutRecord {
   QUANTITY_OUT: number;
   RATE: number;
   TOTAL_VALUE: number;
+}
+
+export interface GroupedDispatchRequest {
+  requestId: number;
+  latestOutDate: string;
+  outDatesLabel: string;
+  issuedByLabel: string;
+  totalQtyOut: number;
+  totalValue: number;
+  summaryLines: StockOutRecord[];
+  lines: StockOutRecord[];
 }
 
 export interface AvailableBatch {
@@ -48,7 +60,7 @@ export interface StockOutDraftLine {
 @Component({
   selector: 'app-stock-out',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, WorkflowTrackerComponent],
   templateUrl: './stock-out.html',
   styleUrl: './stock-out.css'
 })
@@ -62,7 +74,8 @@ export class StockOut implements OnInit, OnDestroy {
   private readonly inventoryService = inject(InventoryService);
   private readonly requestService = inject(RequestService);
 
-  itemsCatalog = signal<Array<{ ITEM_ID: number; ITEM_CODE: string; ITEM_NAME: string; DEFAULT_RATE: number }>>([]);
+  activeView = signal<'issue' | 'records'>('issue');
+  itemsCatalog = signal<Array<{ ITEM_ID: number; ITEM_CODE: string; ITEM_NAME: string; DEFAULT_RATE: number; CATALOG_QTY: number }>>([]);
   availableBatches = signal<AvailableBatch[]>([]);
   approvedRequests = signal<RequestSummary[]>([]);
 
@@ -77,6 +90,156 @@ export class StockOut implements OnInit, OnDestroy {
   ]);
 
   records = signal<StockOutRecord[]>([]);
+  stockInLookup = signal<Map<number, StockInResponse>>(new Map());
+  vendorLookup = signal<Map<number, string>>(new Map());
+  deptLookup = signal<Map<number, string>>(new Map());
+
+  recordSearch = signal('');
+  recordFromDate = signal('');
+  recordToDate = signal('');
+  recordEmpFilter = signal('');
+  recordReqFilter = signal('');
+
+  hasActiveRecordFilters = computed(() =>
+    Boolean(
+      this.recordSearch().trim() ||
+        this.recordFromDate() ||
+        this.recordToDate() ||
+        this.recordEmpFilter().trim() ||
+        this.recordReqFilter().trim()
+    )
+  );
+
+  tracedGroup = signal<GroupedDispatchRequest | null>(null);
+  tracedRequest = signal<RequestResponse | null>(null);
+  tracedRequestLoading = signal(false);
+
+  tracedHistory = computed<TrackerHistoryItem[]>(() => {
+    const history = this.tracedRequest()?.history ?? [];
+    return [...history]
+      .sort((a, b) => a.id - b.id)
+      .map((h) => {
+        const isIssued = h.action === 'ISSUED' || h.action === 'PARTIAL_ISSUED' || h.action === 'PARTIALLY_ISSUED';
+        const issueMode: 'fifo' | 'batch' | null = isIssued
+          ? /batch\s*#?/i.test(h.remark ?? '')
+            ? 'batch'
+            : /fifo/i.test(h.remark ?? '')
+              ? 'fifo'
+              : null
+          : null;
+        return {
+          ID: h.id,
+          ACTION: h.action,
+          ACTION_BY: h.actionBy,
+          ACTION_BY_NAME: h.actionByName ?? null,
+          ACTION_AT: h.actionAt,
+          REMARK: h.remark ?? null,
+          ISSUE_MODE: issueMode
+        };
+      });
+  });
+
+  filteredRecords = computed(() => {
+    const q = this.recordSearch().trim().toLowerCase();
+    const from = this.recordFromDate();
+    const to = this.recordToDate();
+    const empFilter = this.recordEmpFilter().trim().toLowerCase();
+    const reqFilter = this.recordReqFilter().trim().toLowerCase();
+    const batches = this.stockInLookup();
+
+    return this.records().filter((r) => {
+      if (empFilter && String(r.OUT_BY ?? '').toLowerCase() !== empFilter) return false;
+      if (reqFilter && String(r.REQUEST_ID).toLowerCase() !== reqFilter) return false;
+      if (from && r.OUT_DATE < from) return false;
+      if (to && r.OUT_DATE > to) return false;
+      if (!q) return true;
+      const batch = batches.get(r.STOCK_IN_ID);
+      const haystack = [
+        String(r.STOCK_OUT_ID),
+        r.ITEM_CODE,
+        r.ITEM_NAME,
+        String(r.STOCK_IN_ID),
+        batch?.batchQrCode ?? '',
+        batch?.invoiceNo ?? '',
+        String(r.REQUEST_ID),
+        r.OUT_BY !== null ? String(r.OUT_BY) : ''
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  });
+
+  groupedDispatchRequests = computed<GroupedDispatchRequest[]>(() => {
+    const groups = new Map<number, StockOutRecord[]>();
+    for (const r of this.filteredRecords()) {
+      const list = groups.get(r.REQUEST_ID);
+      if (list) {
+        list.push(r);
+      } else {
+        groups.set(r.REQUEST_ID, [r]);
+      }
+    }
+
+    const result: GroupedDispatchRequest[] = [];
+    for (const [requestId, lines] of groups.entries()) {
+      const dates = Array.from(new Set(lines.map((l) => l.OUT_DATE).filter(Boolean))).sort();
+      const latestOutDate = dates.length ? dates[dates.length - 1] : '';
+      const outDatesLabel =
+        dates.length <= 1 ? (dates[0] ?? '—') : `${dates[0]} → ${dates[dates.length - 1]}`;
+      const empCodes = Array.from(
+        new Set(lines.map((l) => l.OUT_BY).filter((e): e is number => e !== null && e !== undefined))
+      );
+      const issuedByLabel = empCodes.length ? empCodes.map((e) => `Emp ${e}`).join(', ') : '—';
+      const totalQtyOut = lines.reduce((sum, l) => sum + (Number(l.QUANTITY_OUT) || 0), 0);
+      const totalValue = lines.reduce((sum, l) => sum + (Number(l.TOTAL_VALUE) || 0), 0);
+
+      // Merge identical (ITEM_ID, STOCK_IN_ID) rows for a clean table summary while keeping all raw lines for Trace
+      const byItemBatch = new Map<string, StockOutRecord>();
+      for (const l of lines) {
+        const key = `${l.ITEM_ID}:${l.STOCK_IN_ID}`;
+        const existing = byItemBatch.get(key);
+        if (existing) {
+          existing.QUANTITY_OUT += Number(l.QUANTITY_OUT) || 0;
+          existing.TOTAL_VALUE += Number(l.TOTAL_VALUE) || 0;
+        } else {
+          byItemBatch.set(key, { ...l });
+        }
+      }
+
+      result.push({
+        requestId,
+        latestOutDate,
+        outDatesLabel,
+        issuedByLabel,
+        totalQtyOut,
+        totalValue,
+        summaryLines: Array.from(byItemBatch.values()),
+        lines
+      });
+    }
+
+    return result.sort(
+      (a, b) => b.latestOutDate.localeCompare(a.latestOutDate) || b.requestId - a.requestId
+    );
+  });
+
+  recordsTotalUnits = computed(() =>
+    this.filteredRecords().reduce((sum, r) => sum + (Number(r.QUANTITY_OUT) || 0), 0)
+  );
+
+  recordsTotalValue = computed(() =>
+    this.filteredRecords().reduce((sum, r) => sum + (Number(r.TOTAL_VALUE) || 0), 0)
+  );
+
+  recordsUniqueBatches = computed(() =>
+    new Set(this.filteredRecords().map((r) => r.STOCK_IN_ID)).size
+  );
+
+  recordsUniqueRequests = computed(() =>
+    new Set(this.filteredRecords().map((r) => r.REQUEST_ID)).size
+  );
+
   submitting = signal(false);
   scanPulse = signal(false);
   dispatchCount = signal<number | null>(null);
@@ -100,6 +263,10 @@ export class StockOut implements OnInit, OnDestroy {
   );
 
   ngOnInit(): void {
+    this.route.data.subscribe((data) => {
+      this.activeView.set(data['view'] === 'records' ? 'records' : 'issue');
+      this.cdr.markForCheck();
+    });
     // Auto-select Request ID when redirected from a workflow notification (?requestId=...).
     this.route.queryParamMap.subscribe((params) => {
       const reqId = Number(params.get('requestId'));
@@ -119,7 +286,12 @@ export class StockOut implements OnInit, OnDestroy {
     const emptyReqPage = { content: [] as RequestSummary[], page: 0, size: 50, totalElements: 0, totalPages: 1, last: true };
     forkJoin({
       itemsPage: this.catalogService.getItems('', 0, 100),
-      stockOutPage: this.inventoryService.getStockOut(0, 20),
+      stockOutPage: this.inventoryService.getStockOut(0, 200),
+      stockInPage: this.inventoryService
+        .getStockIn(0, 200)
+        .pipe(catchError(() => of({ content: [] as StockInResponse[], page: 0, size: 200, totalElements: 0, totalPages: 1, last: true }))),
+      vendors: this.catalogService.getVendors(false).pipe(catchError(() => of([]))),
+      departments: this.catalogService.getDepartments().pipe(catchError(() => of([]))),
       approvedPage: this.requestService.getRequests('APPROVED', null, 0, 50),
       partialPage: this.requestService
         .getRequests('PARTIAL', null, 0, 50)
@@ -128,7 +300,10 @@ export class StockOut implements OnInit, OnDestroy {
         .getRequests('PARTIALLY_ISSUED', null, 0, 50)
         .pipe(catchError(() => of(emptyReqPage)))
     }).subscribe({
-      next: ({ itemsPage, stockOutPage, approvedPage, partialPage, partiallyIssuedPage }) => {
+      next: ({ itemsPage, stockOutPage, stockInPage, vendors, departments, approvedPage, partialPage, partiallyIssuedPage }) => {
+        this.stockInLookup.set(new Map(stockInPage.content.map((b) => [b.stockInId, b])));
+        this.vendorLookup.set(new Map(vendors.map((v) => [v.id, v.vendorName])));
+        this.deptLookup.set(new Map(departments.map((d) => [d.id, d.departmentName])));
         const seenIds = new Set<number>();
         const mergedReqs = [...approvedPage.content, ...partialPage.content, ...partiallyIssuedPage.content].filter(
           (req) => {
@@ -146,7 +321,8 @@ export class StockOut implements OnInit, OnDestroy {
             ITEM_ID: it.id,
             ITEM_CODE: it.itemCode,
             ITEM_NAME: it.itemName,
-            DEFAULT_RATE: it.lastPurchasePrice ?? it.costPrice ?? 0
+            DEFAULT_RATE: it.lastPurchasePrice ?? it.costPrice ?? 0,
+            CATALOG_QTY: it.quantity ?? 0
           }))
         );
         this.records.set(stockOutPage.content.map((r) => this.mapRecord(r)));
@@ -163,7 +339,7 @@ export class StockOut implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       },
       error: (err: Error) => {
-        this.formError.set(err.message || 'Unable to load Stock OUT data.');
+        this.formError.set(err.message || 'Unable to load Dispatch data.');
         this.cdr.markForCheck();
       }
     });
@@ -349,6 +525,72 @@ export class StockOut implements OnInit, OnDestroy {
     this.router.navigate(['/dashboard']);
   }
 
+  goToRecords() {
+    this.router.navigate(['/stock-out/records']);
+  }
+
+  goToIssue() {
+    this.router.navigate(['/stock-out']);
+  }
+
+  getBatchMeta(stockInId: number): StockInResponse | undefined {
+    return this.stockInLookup().get(stockInId);
+  }
+
+  getVendorName(vendorId: number | undefined | null): string {
+    if (!vendorId) return '—';
+    return this.vendorLookup().get(vendorId) ?? `Vendor ${vendorId}`;
+  }
+
+  getDepartmentName(deptId: number | undefined | null, fallbackName?: string | null): string {
+    if (fallbackName && !/^Dept\s*#?\d+$/i.test(fallbackName.trim())) return fallbackName;
+    if (!deptId) return '—';
+    return this.deptLookup().get(deptId) ?? fallbackName ?? `Dept ${deptId}`;
+  }
+
+  resetRecordFilters(): void {
+    this.recordSearch.set('');
+    this.recordFromDate.set('');
+    this.recordToDate.set('');
+    this.recordEmpFilter.set('');
+    this.recordReqFilter.set('');
+  }
+
+  openTraceModal(group: GroupedDispatchRequest): void {
+    this.tracedGroup.set(group);
+    const cached = this.requestDetailsMap.get(group.requestId);
+    if (cached) {
+      this.tracedRequest.set(cached);
+      this.tracedRequestLoading.set(false);
+      return;
+    }
+    this.tracedRequest.set(null);
+    this.tracedRequestLoading.set(true);
+    this.requestService.getRequestById(group.requestId).subscribe({
+      next: (detail) => {
+        this.requestDetailsMap.set(detail.requestId, detail);
+        this.tracedRequest.set(detail);
+        this.tracedRequestLoading.set(false);
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.tracedRequestLoading.set(false);
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  closeTraceModal(): void {
+    this.tracedGroup.set(null);
+    this.tracedRequest.set(null);
+    this.tracedRequestLoading.set(false);
+  }
+
+  getCatalogQty(itemId: number | null): number {
+    if (!itemId) return 0;
+    return this.itemsCatalog().find((it) => it.ITEM_ID === Number(itemId))?.CATALOG_QTY ?? 0;
+  }
+
   getBatchesForItem(itemId: number | null): AvailableBatch[] {
     if (!itemId) return [];
     return this.availableBatches()
@@ -441,7 +683,10 @@ export class StockOut implements OnInit, OnDestroy {
           );
           this.cdr.markForCheck();
         },
-        error: () => this.cdr.markForCheck()
+        error: (err: Error) => {
+          this.formError.set(err.message || 'Unable to load available stock batches.');
+          this.cdr.markForCheck();
+        }
       });
     }
   }
@@ -568,8 +813,11 @@ export class StockOut implements OnInit, OnDestroy {
         return;
       }
       if (l.AVAILABLE_QTY === 0) {
+        const catalogQty = this.getCatalogQty(l.ITEM_ID);
         this.formError.set(
-          `Row ${i + 1}: Item is out of stock (0 available). Remove this row (×) to issue the remaining in-stock items.`
+          catalogQty > 0
+            ? `Row ${i + 1}: Catalog shows ${catalogQty} in stock, but 0 active/unexpired batches are available in Stock IN. Check batch expiry or Stock IN records.`
+            : `Row ${i + 1}: Item is out of stock (0 available). Remove this row (×) to issue the remaining in-stock items.`
         );
         return;
       }
@@ -622,7 +870,7 @@ export class StockOut implements OnInit, OnDestroy {
         this.saveIssuedBatchMeta(reqId, created, manualByItem);
         this.recordOptimisticIssue(reqId, currentLines);
         this.submitting.set(false);
-        this.successMessage.set(`${created.length} Stock OUT line(s) issued successfully.`);
+        this.successMessage.set(`${created.length} Dispatch line(s) issued successfully.`);
         this.triggerDispatchTruck(created.length);
         this.loadData();
       },
@@ -832,18 +1080,29 @@ export class StockOut implements OnInit, OnDestroy {
   }
 
   exportExcel() {
-    const rows = this.records().map((r) => ({
-      'Stock OUT ID': r.STOCK_OUT_ID,
-      'Out Date': r.OUT_DATE,
-      'Item Code': r.ITEM_CODE,
-      'Item Name': r.ITEM_NAME,
-      'Stock IN ID': r.STOCK_IN_ID,
-      'Request ID': r.REQUEST_ID,
-      'Out By': r.OUT_BY ?? '',
-      'Quantity Out': r.QUANTITY_OUT,
-      'Rate (INR)': r.RATE,
-      'Total Value (INR)': r.TOTAL_VALUE
-    }));
-    exportRowsToExcel(rows, 'Stock OUT', 'stock_out');
+    const batches = this.stockInLookup();
+    const rows = this.groupedDispatchRequests().flatMap((grp) =>
+      grp.lines.map((r) => {
+        const batch = batches.get(r.STOCK_IN_ID);
+        return {
+          'Request ID': r.REQUEST_ID,
+          'Out Date': r.OUT_DATE,
+          'Item Code': r.ITEM_CODE,
+          'Item Name': r.ITEM_NAME,
+          'Batch ID (Stock IN)': r.STOCK_IN_ID,
+          'Batch QR': batch?.batchQrCode ?? '',
+          'Batch In Date': batch?.inDate ?? '',
+          'Batch Expiry': batch?.expiryDate ?? '',
+          'Batch Status': batch?.batchStatus ?? '',
+          Vendor: batch ? this.getVendorName(batch.vendorId) : '',
+          'Invoice No': batch?.invoiceNo ?? '',
+          'Issued By (Emp Code)': r.OUT_BY ?? '',
+          'Quantity Out': r.QUANTITY_OUT,
+          'Rate (INR)': r.RATE,
+          'Total Value (INR)': r.TOTAL_VALUE
+        };
+      })
+    );
+    exportRowsToExcel(rows, 'Dispatch Records', 'dispatch_records');
   }
 }

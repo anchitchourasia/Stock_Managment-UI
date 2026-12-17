@@ -31,6 +31,8 @@ export interface StockInResponse {
   totalValue: number;
   remainingQty: number;
   expiryDate: string | null;
+  batchStatus?: string | null;
+  expiredQty?: number | null;
   invoiceNo: string | null;
   invoiceFile: string | null;
   batchQrCode: string;
@@ -86,6 +88,7 @@ export interface StockLedgerRow {
   itemName: string;
   totalIn: number;
   totalOut: number;
+  expiredQty?: number;
   closingStock: number;
   minStockLevel: number;
   blockedForIssue: boolean;
@@ -136,14 +139,20 @@ export class InventoryService {
     const params = new HttpParams().set('itemId', String(itemId));
     return this.http
       .get<ApiResponse<StockInResponse[]>>(`${this.baseUrl}/stock-in/available`, { params })
-      .pipe(map((res) => (res.success && res.data ? res.data : [])));
+      .pipe(map((res) => this.unwrap(res, 'Failed to load available stock batches') ?? []));
+  }
+
+  reconcileExpired(): Observable<unknown> {
+    return this.http
+      .post<ApiResponse<unknown>>(`${this.baseUrl}/stock-in/reconcile-expired`, {})
+      .pipe(map((res) => this.unwrap(res, 'Failed to reconcile expired batches')));
   }
 
   getStockOut(page = 0, size = 20): Observable<PageResult<StockOutResponse>> {
     const params = new HttpParams().set('page', String(page)).set('size', String(size));
     return this.http
       .get<ApiResponse<PageResult<StockOutResponse>>>(`${this.baseUrl}/stock-out`, { params })
-      .pipe(map((res) => this.unwrap(res, 'Failed to load Stock OUT records')));
+      .pipe(map((res) => this.unwrap(res, 'Failed to load Dispatch records')));
   }
 
   issueStock(payload: StockOutRequest): Observable<StockOutResponse[]> {

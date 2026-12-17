@@ -398,7 +398,7 @@
   [message]="
     pendingBlockItem()?.BLOCK_FOR_ISSUE === 'Y'
       ? 'Allow issuing ' + pendingBlockItem()?.ITEM_NAME + ' (' + pendingBlockItem()?.ITEM_CODE + ') from store?'
-      : 'Prevent ' + pendingBlockItem()?.ITEM_NAME + ' (' + pendingBlockItem()?.ITEM_CODE + ') from being issued in Stock OUT?'
+      : 'Prevent ' + pendingBlockItem()?.ITEM_NAME + ' (' + pendingBlockItem()?.ITEM_CODE + ') from being issued in Dispatch?'
   "
   [confirmLabel]="pendingBlockItem()?.BLOCK_FOR_ISSUE === 'Y' ? 'Unblock' : 'Block Item'"
   [tone]="pendingBlockItem()?.BLOCK_FOR_ISSUE === 'Y' ? 'warning' : 'danger'"

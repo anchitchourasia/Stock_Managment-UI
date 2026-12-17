@@ -9,6 +9,9 @@
       <button type="button" class="btn-excel" [disabled]="ledger().length === 0" (click)="exportLedgerExcel()">
         Export Stock Ledger
       </button>
+      <button type="button" class="btn-excel" [disabled]="expiredBatches().length === 0" (click)="exportExpiredExcel()">
+        Export Expired Batches
+      </button>
       <button type="button" class="btn-excel" [disabled]="analytics().monthlyUsage.length === 0" (click)="exportMonthlyExcel()">
         Export Monthly Usage
       </button>
@@ -110,6 +113,7 @@
             <th>Item Name</th>
             <th class="num">Total IN</th>
             <th class="num">Total OUT</th>
+            <th class="num">Expired</th>
             <th class="num">Closing Stock</th>
             <th class="num">Min Stock</th>
             <th>Status</th>
@@ -117,16 +121,19 @@
         </thead>
         <tbody>
           <tr *ngIf="loading()">
-            <td colspan="7" class="empty-note">Loading stock ledger...</td>
+            <td colspan="8" class="empty-note">Loading stock ledger...</td>
           </tr>
           <tr *ngIf="!loading() && ledger().length === 0">
-            <td colspan="7" class="empty-note">No stock ledger records found.</td>
+            <td colspan="8" class="empty-note">No stock ledger records found.</td>
           </tr>
           <tr *ngFor="let row of ledger()">
             <td><span class="code-pill">{{ row.itemCode }}</span></td>
             <td><strong>{{ row.itemName }}</strong></td>
             <td class="num">{{ row.totalIn }}</td>
             <td class="num">{{ row.totalOut }}</td>
+            <td class="num">
+              <span [class.expired-num]="getRowExpiredQty(row) > 0">{{ getRowExpiredQty(row) }}</span>
+            </td>
             <td class="num"><strong>{{ row.closingStock }}</strong></td>
             <td class="num">{{ row.minStockLevel }}</td>
             <td>
@@ -139,6 +146,56 @@
                 {{ formatStatus(row.status) }}
               </span>
             </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Expired & Quarantined Batches -->
+  <div class="rp-card">
+    <div class="rp-card-head">
+      <h3>Expired &amp; Quarantined Batches</h3>
+      <span>
+        {{ expiredBatches().length }} batches · {{ totalExpiredUnits() }} units · ₹ {{ totalExpiredValue() | number:'1.2-2' }}
+      </span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Batch ID</th>
+            <th>Batch QR</th>
+            <th>Item</th>
+            <th>In Date</th>
+            <th>Expiry Date</th>
+            <th class="num">Qty IN</th>
+            <th class="num">Expired Qty</th>
+            <th class="num">Loss Value (₹)</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngIf="loading()">
+            <td colspan="9" class="empty-note">Loading expired batches...</td>
+          </tr>
+          <tr *ngIf="!loading() && expiredBatches().length === 0">
+            <td colspan="9" class="empty-note">No expired or quarantined batches found.</td>
+          </tr>
+          <tr *ngFor="let b of expiredBatches()">
+            <td><span class="code-pill">{{ b.stockInId }}</span></td>
+            <td><code class="qr-pill">{{ b.batchQrCode }}</code></td>
+            <td>
+              <strong>{{ b.itemName }}</strong>
+              <div class="item-code-sub">{{ b.itemCode }}</div>
+            </td>
+            <td>{{ b.inDate }}</td>
+            <td>{{ b.expiryDate }}</td>
+            <td class="num">{{ b.quantityIn }}</td>
+            <td class="num"><strong class="expired-num">{{ b.expiredQty }}</strong></td>
+            <td class="num">₹ {{ b.lossValue | number:'1.2-2' }}</td>
+            <td><span class="status-pill out-stock">{{ b.batchStatus }}</span></td>
           </tr>
         </tbody>
       </table>

@@ -619,7 +619,7 @@ export class MaterialRequests implements OnInit, OnDestroy {
       adminStamp: 'Final approval granted ✔',
       send3: 'Released to Store',
       load: 'Store is picking & loading crates onto the truck',
-      ready: 'Truck loaded · ready for Stock OUT dispatch',
+      ready: 'Truck loaded · ready for Dispatch',
       modifyStamp: 'Modification required · stamped',
       sendBack: 'Sent back to the requester',
       modifyBack: 'Waiting for requester to edit & resubmit',
@@ -869,23 +869,36 @@ export class MaterialRequests implements OnInit, OnDestroy {
 
   canRejectSelected = computed(() => this.canHodApproveSelected() || this.canAdminApproveSelected());
 
+  /** Validates approval quantities across all line items before submitting HOD or Admin approval. */
+  private validateApprovalQuantities(): boolean {
+    for (const it of this.selectedRequestItems()) {
+      const approved = Number(it.APPROVED_QTY);
+      if (approved <= 0) {
+        this.formError.set('Approved Qty must be greater than 0. Use Reject instead.');
+        return false;
+      }
+      const qtyErr = validateWholeQty(it.APPROVED_QTY, 'Approved Qty', 15, false);
+      if (qtyErr) {
+        this.formError.set(qtyErr);
+        return false;
+      }
+      if (approved > Number(it.REQUEST_QTY)) {
+        this.formError.set(
+          `Approved Qty for ${this.getItemLabel(it.STOCK_ID)} cannot exceed Requested Qty (${it.REQUEST_QTY}).`
+        );
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Stage 1 approval (HOD/Admin): moves PENDING_HOD -> HOD_APPROVED; blocks 0-qty approvals (LOW-01). */
   hodApproveSelectedRequest() {
     const req = this.selectedRequest();
     if (!req || req.STATUS !== 'PENDING_HOD') return;
     this.formError.set('');
 
-    for (const it of this.selectedRequestItems()) {
-      if (Number(it.APPROVED_QTY) <= 0) {
-        this.formError.set('Approved Qty must be greater than 0. Use Reject instead.');
-        return;
-      }
-      const qtyErr = validateWholeQty(it.APPROVED_QTY, 'Approved Qty', 15, false);
-      if (qtyErr) {
-        this.formError.set(qtyErr);
-        return;
-      }
-    }
+    if (!this.validateApprovalQuantities()) return;
 
     this.requestService
       .hodApproveRequest(req.REQUEST_ID, {
@@ -912,17 +925,7 @@ export class MaterialRequests implements OnInit, OnDestroy {
     if (!req || req.STATUS !== 'HOD_APPROVED' || !this.isAdmin()) return;
     this.formError.set('');
 
-    for (const it of this.selectedRequestItems()) {
-      if (Number(it.APPROVED_QTY) <= 0) {
-        this.formError.set('Approved Qty must be greater than 0. Use Reject instead.');
-        return;
-      }
-      const qtyErr = validateWholeQty(it.APPROVED_QTY, 'Approved Qty', 15, false);
-      if (qtyErr) {
-        this.formError.set(qtyErr);
-        return;
-      }
-    }
+    if (!this.validateApprovalQuantities()) return;
 
     this.requestService
       .approveRequest(req.REQUEST_ID, {
@@ -1148,10 +1151,10 @@ export class MaterialRequests implements OnInit, OnDestroy {
       case 'HOD_APPROVED':
         return 'Awaiting Admin Final Approval';
       case 'APPROVED':
-        return 'Ready for Store Issue (Stock OUT)';
+        return 'Ready for Store Issue (Dispatch)';
       case 'PARTIAL':
       case 'PARTIALLY_ISSUED':
-        return 'Partial Issue — Remaining Items Pending Stock OUT';
+        return 'Partial Issue — Remaining Items Pending Dispatch';
       default:
         return null;
     }

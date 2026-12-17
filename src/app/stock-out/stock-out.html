@@ -1,7 +1,23 @@
 <section class="stock-out">
   <div class="so-header">
-    <h1>Stock OUT</h1>
+    <h1>{{ activeView() === 'records' ? 'Dispatch Records' : 'Dispatch' }}</h1>
     <div class="so-header-actions">
+      <button
+        *ngIf="activeView() === 'issue'"
+        type="button"
+        class="btn-redirect"
+        (click)="goToRecords()"
+      >
+        Dispatch Records &rarr;
+      </button>
+      <button
+        *ngIf="activeView() === 'records'"
+        type="button"
+        class="btn-redirect"
+        (click)="goToIssue()"
+      >
+        &larr; Issue Stock
+      </button>
       <button type="button" class="btn-excel" [disabled]="records().length === 0" (click)="exportExcel()">
         Export Excel
       </button>
@@ -9,6 +25,7 @@
     </div>
   </div>
 
+  <ng-container *ngIf="activeView() === 'issue'">
   <!-- INV_STOCK_OUT_DETAIL Entry Card -->
   <div class="so-card">
     <div class="so-meta-grid">
@@ -83,7 +100,12 @@
     </div>
 
     <div class="alert error" *ngIf="formError()">{{ formError() }}</div>
-    <div class="alert success" *ngIf="successMessage()">{{ successMessage() }}</div>
+    <div class="alert success alert-with-action" *ngIf="successMessage()">
+      <span>{{ successMessage() }}</span>
+      <button type="button" class="btn-inline-redirect" (click)="goToRecords()">
+        View Dispatch Records &rarr;
+      </button>
+    </div>
 
     <div class="so-section-head">
       <h3>Items (From Selected Request)</h3>
@@ -144,7 +166,12 @@
                 [title]="line.MAX_QUANTITY_OUT ? 'Max approved remaining: ' + line.MAX_QUANTITY_OUT : 'Quantity Out'"
               />
               <div class="item-sub" *ngIf="line.MAX_QUANTITY_OUT > 0 || line.AVAILABLE_QTY !== null">
-                <span *ngIf="line.AVAILABLE_QTY === 0" class="out-of-stock-hint">Out of Stock (0) — remove row</span>
+                <span *ngIf="line.AVAILABLE_QTY === 0" class="out-of-stock-hint">
+                  <ng-container *ngIf="getCatalogQty(line.ITEM_ID) > 0; else zeroStockHint">
+                    0 active batches (Catalog: {{ getCatalogQty(line.ITEM_ID) }})
+                  </ng-container>
+                  <ng-template #zeroStockHint>Out of Stock (0) — remove row</ng-template>
+                </span>
                 <span *ngIf="line.AVAILABLE_QTY !== 0">
                   <ng-container *ngIf="line.AVAILABLE_QTY !== null">Avail: {{ line.AVAILABLE_QTY }}</ng-container>
                   <ng-container *ngIf="line.AVAILABLE_QTY !== null && line.MAX_QUANTITY_OUT > 0"> · </ng-container>
@@ -314,47 +341,229 @@
       </div>
     </div>
   </div>
+  </ng-container>
 
   <!-- INV_STOCK_OUT_DETAIL Records -->
-  <div class="so-card">
-    <div class="so-records-head">
-      <h3>Stock OUT Records</h3>
-      <span>{{ records().length }} records</span>
+  <ng-container *ngIf="activeView() === 'records'">
+    <!-- Summary Strip -->
+    <div class="so-kpi-strip">
+      <div class="so-kpi-card">
+        <span class="kpi-label">Requests Dispatched</span>
+        <strong class="kpi-val">{{ groupedDispatchRequests().length }}</strong>
+      </div>
+      <div class="so-kpi-card">
+        <span class="kpi-label">Total Units Issued</span>
+        <strong class="kpi-val">{{ recordsTotalUnits() }}</strong>
+      </div>
+      <div class="so-kpi-card">
+        <span class="kpi-label">Total Issued Value</span>
+        <strong class="kpi-val">₹ {{ recordsTotalValue() | number:'1.2-2' }}</strong>
+      </div>
+      <div class="so-kpi-card">
+        <span class="kpi-label">Source Batches Used</span>
+        <strong class="kpi-val">{{ recordsUniqueBatches() }}</strong>
+      </div>
     </div>
 
-    <div class="so-table-wrap" [class.scan-dissolve]="scanPulse()">
-      <table>
-        <thead>
-          <tr>
-            <th>Stock OUT ID</th>
-            <th>Out Date</th>
-            <th>Item</th>
-            <th>Stock IN ID</th>
-            <th>Request ID</th>
-            <th>Out By</th>
-            <th class="num">Quantity Out</th>
-            <th class="num">Rate (₹)</th>
-            <th class="num">Total Value (₹)</th>
-          </tr>
-        </thead>
+    <div class="so-card">
+      <div class="so-records-head">
+        <div>
+          <h3>Dispatch Transaction Ledger</h3>
+          <p class="records-sub">Grouped by Request ID — click <strong>Trace</strong> on any request to inspect every dispatched item, source batch &amp; approval timeline</p>
+        </div>
+        <span>{{ groupedDispatchRequests().length }} requests ({{ filteredRecords().length }} items)</span>
+      </div>
 
-        <tbody>
-          <tr *ngFor="let r of records()">
-            <td><span class="id-pill">{{ r.STOCK_OUT_ID }}</span></td>
-            <td>{{ r.OUT_DATE }}</td>
-            <td>
-              <div class="item-main">{{ r.ITEM_NAME }}</div>
-              <div class="item-sub">{{ r.ITEM_CODE }}</div>
-            </td>
-            <td><span class="batch-pill">{{ r.STOCK_IN_ID }}</span></td>
-            <td>{{ r.REQUEST_ID }}</td>
-            <td>{{ r.OUT_BY ?? '—' }}</td>
-            <td class="num"><strong>{{ r.QUANTITY_OUT }}</strong></td>
-            <td class="num">₹ {{ r.RATE | number:'1.2-2' }}</td>
-            <td class="num"><strong>₹ {{ r.TOTAL_VALUE | number:'1.2-2' }}</strong></td>
-          </tr>
-        </tbody>
-      </table>
+      <!-- Search & Filter Bar -->
+      <div class="so-records-filters">
+        <input
+          type="text"
+          class="filter-search"
+          [ngModel]="recordSearch()"
+          (ngModelChange)="recordSearch.set($event)"
+          placeholder="Search by Item, Batch ID / QR, Invoice..."
+        />
+        <input
+          type="text"
+          inputmode="numeric"
+          class="filter-compact"
+          [ngModel]="recordReqFilter()"
+          (ngModelChange)="recordReqFilter.set($event)"
+          placeholder="Request ID"
+          title="Filter by exact Request ID"
+        />
+        <input
+          type="text"
+          inputmode="numeric"
+          class="filter-compact"
+          [ngModel]="recordEmpFilter()"
+          (ngModelChange)="recordEmpFilter.set($event)"
+          placeholder="Emp Code"
+          title="Filter by exact Issued By Emp Code"
+        />
+        <div class="filter-date-group">
+          <span class="filter-date-label">From</span>
+          <input
+            type="date"
+            class="filter-date"
+            [ngModel]="recordFromDate()"
+            (ngModelChange)="recordFromDate.set($event)"
+            title="From Out Date"
+          />
+          <span class="filter-date-label">to</span>
+          <input
+            type="date"
+            class="filter-date"
+            [ngModel]="recordToDate()"
+            (ngModelChange)="recordToDate.set($event)"
+            title="To Out Date"
+          />
+        </div>
+        <button
+          type="button"
+          class="btn-secondary btn-sm"
+          *ngIf="hasActiveRecordFilters()"
+          (click)="resetRecordFilters()"
+        >
+          Clear
+        </button>
+      </div>
+
+      <div class="so-table-wrap" [class.scan-dissolve]="scanPulse()">
+        <table>
+          <thead>
+            <tr>
+              <th>Request ID</th>
+              <th>Out Date</th>
+              <th>Dispatched Items &amp; Source Batches</th>
+              <th>Issued By</th>
+              <th class="num">Total Qty Out</th>
+              <th class="num">Total Value (₹)</th>
+              <th class="center">Trace</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <tr *ngIf="groupedDispatchRequests().length === 0">
+              <td colspan="7" class="empty-note">No Dispatch transactions match the current filter.</td>
+            </tr>
+            <tr *ngFor="let grp of groupedDispatchRequests()" class="traceable-row" (click)="openTraceModal(grp)">
+              <td>
+                <span class="req-pill">{{ grp.requestId }}</span>
+                <div class="item-sub">{{ grp.summaryLines.length }} {{ grp.summaryLines.length === 1 ? 'entry' : 'entries' }}</div>
+              </td>
+              <td>{{ grp.outDatesLabel }}</td>
+              <td>
+                <div class="grouped-items-list">
+                  <div class="grouped-item-line" *ngFor="let line of grp.summaryLines">
+                    <div class="grouped-item-info">
+                      <span class="item-main">{{ line.ITEM_NAME }}</span>
+                      <span class="item-sub">{{ line.ITEM_CODE }}</span>
+                    </div>
+                    <span class="batch-pill">Batch {{ line.STOCK_IN_ID }}</span>
+                    <span class="grouped-qty-pill">Qty {{ line.QUANTITY_OUT }}</span>
+                  </div>
+                </div>
+              </td>
+              <td>{{ grp.issuedByLabel }}</td>
+              <td class="num"><strong>{{ grp.totalQtyOut }}</strong></td>
+              <td class="num"><strong>₹ {{ grp.totalValue | number:'1.2-2' }}</strong></td>
+              <td class="center" (click)="$event.stopPropagation()">
+                <button type="button" class="btn-trace" (click)="openTraceModal(grp)">Trace</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- Transaction Traceability Modal -->
+  <div class="trace-backdrop" *ngIf="tracedGroup() as grp" (click)="closeTraceModal()">
+    <div class="trace-modal" (click)="$event.stopPropagation()">
+      <div class="trace-head">
+        <div>
+          <span class="trace-eyebrow">Stock Transaction Details</span>
+          <h2>Request {{ grp.requestId }} · {{ grp.lines.length }} Dispatched Item(s)</h2>
+        </div>
+        <button type="button" class="trace-close" (click)="closeTraceModal()">&times;</button>
+      </div>
+
+      <div class="trace-body">
+        <!-- 1. Dispatch Summary -->
+        <div class="trace-section">
+          <h4>1. Stock Issued Details</h4>
+          <div class="trace-grid">
+            <div class="trace-kv"><span>Request ID</span><strong>{{ grp.requestId }}</strong></div>
+            <div class="trace-kv"><span>Out Date</span><strong>{{ grp.outDatesLabel }}</strong></div>
+            <div class="trace-kv"><span>Issued By</span><strong>{{ grp.issuedByLabel }}</strong></div>
+            <div class="trace-kv"><span>Items Dispatched</span><strong>{{ grp.lines.length }}</strong></div>
+            <div class="trace-kv"><span>Total Quantity Out</span><strong>{{ grp.totalQtyOut }}</strong></div>
+            <div class="trace-kv"><span>Total Value</span><strong>₹ {{ grp.totalValue | number:'1.2-2' }}</strong></div>
+          </div>
+        </div>
+
+        <!-- 2. Dispatched Items & Source Batch Details -->
+        <div class="trace-section">
+          <h4>2. Dispatched Items &amp; Stock IN Batch Details</h4>
+          <div class="trace-batch-list">
+            <div class="trace-batch-card" *ngFor="let line of grp.lines">
+              <div class="trace-batch-head">
+                <div>
+                  <strong>{{ line.ITEM_NAME }}</strong>
+                  <span class="item-sub"> ({{ line.ITEM_CODE }})</span>
+                </div>
+                <span class="batch-pill">Batch {{ line.STOCK_IN_ID }}</span>
+              </div>
+              <div class="trace-grid">
+                <div class="trace-kv"><span>Out Date</span><strong>{{ line.OUT_DATE }}</strong></div>
+                <div class="trace-kv"><span>Quantity Out</span><strong>{{ line.QUANTITY_OUT }}</strong></div>
+                <div class="trace-kv"><span>Rate / Total Value</span><strong>₹ {{ line.RATE | number:'1.2-2' }} / ₹ {{ line.TOTAL_VALUE | number:'1.2-2' }}</strong></div>
+                <ng-container *ngIf="getBatchMeta(line.STOCK_IN_ID) as b; else batchFallback">
+                  <div class="trace-kv"><span>Batch QR</span><strong>{{ b.batchQrCode }}</strong></div>
+                  <div class="trace-kv"><span>Batch Status</span><strong>{{ b.batchStatus || 'ACTIVE' }}</strong></div>
+                  <div class="trace-kv"><span>Received Date</span><strong>{{ b.inDate }}</strong></div>
+                  <div class="trace-kv"><span>Expiry Date</span><strong>{{ b.expiryDate || 'No Expiry' }}</strong></div>
+                  <div class="trace-kv"><span>Vendor</span><strong>{{ getVendorName(b.vendorId) }}</strong></div>
+                  <div class="trace-kv"><span>Invoice No</span><strong>{{ b.invoiceNo || '—' }}</strong></div>
+                  <div class="trace-kv"><span>Batch Quantity Received</span><strong>{{ b.quantityIn }}</strong></div>
+                  <div class="trace-kv"><span>Batch Quantity Remaining</span><strong>{{ b.remainingQty }}</strong></div>
+                  <div class="trace-kv" *ngIf="(b.expiredQty ?? 0) > 0">
+                    <span>Batch Quantity Expired</span><strong>{{ b.expiredQty }}</strong>
+                  </div>
+                </ng-container>
+                <ng-template #batchFallback>
+                  <div class="trace-kv"><span>Source Batch</span><strong>Stock IN {{ line.STOCK_IN_ID }}</strong></div>
+                </ng-template>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Request & Approval History -->
+        <div class="trace-section">
+          <h4>3. Request {{ grp.requestId }} &amp; Approval History</h4>
+          <p class="trace-muted" *ngIf="tracedRequestLoading()">Loading request details &amp; approval timeline...</p>
+          <ng-container *ngIf="tracedRequest() as req">
+            <div class="trace-grid">
+              <div class="trace-kv"><span>Request ID</span><strong>{{ req.requestId }}</strong></div>
+              <div class="trace-kv"><span>Status</span><strong>{{ req.status }}</strong></div>
+              <div class="trace-kv"><span>Department</span><strong>{{ getDepartmentName(req.departmentId, req.departmentName) }}</strong></div>
+              <div class="trace-kv"><span>Requested By</span><strong>Emp {{ req.requestedBy }}</strong></div>
+              <div class="trace-kv"><span>Request Date</span><strong>{{ req.requestDate }}</strong></div>
+              <div class="trace-kv"><span>Purpose</span><strong>{{ req.purpose || '—' }}</strong></div>
+            </div>
+
+            <div class="trace-tracker-wrap" *ngIf="req.history?.length">
+              <app-workflow-tracker [status]="req.status" [history]="tracedHistory()"></app-workflow-tracker>
+            </div>
+          </ng-container>
+        </div>
+      </div>
+
+      <div class="trace-footer">
+        <button type="button" class="btn-secondary" (click)="closeTraceModal()">Close</button>
+      </div>
     </div>
   </div>
 </section>

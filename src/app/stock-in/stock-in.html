@@ -1,8 +1,24 @@
 <section class="stock-in">
   <!-- Header -->
   <div class="si-header">
-    <h1>Stock IN</h1>
+    <h1>{{ activeView() === 'records' ? 'Stock IN Records' : 'Stock IN' }}</h1>
     <div class="si-header-actions">
+      <button
+        *ngIf="activeView() === 'receive'"
+        type="button"
+        class="btn-redirect"
+        (click)="goToRecords()"
+      >
+        Stock IN Records &rarr;
+      </button>
+      <button
+        *ngIf="activeView() === 'records'"
+        type="button"
+        class="btn-redirect"
+        (click)="goToReceive()"
+      >
+        &larr; Receive Stock
+      </button>
       <button type="button" class="btn-excel" [disabled]="batches().length === 0" (click)="exportExcel()">
         Export Excel
       </button>
@@ -11,7 +27,7 @@
   </div>
 
   <!-- Receipt Entry Card (INV_STOCK_IN_DETAIL) -->
-  <div class="si-card">
+  <div class="si-card" *ngIf="activeView() === 'receive'">
     <div class="si-meta-grid">
       <div class="form-field">
         <label>In Date <span class="req">*</span></label>
@@ -58,7 +74,12 @@
     </div>
 
     <div class="alert error" *ngIf="formError()">{{ formError() }}</div>
-    <div class="alert success" *ngIf="successMessage()">{{ successMessage() }}</div>
+    <div class="alert success alert-with-action" *ngIf="successMessage()">
+      <span>{{ successMessage() }}</span>
+      <button type="button" class="btn-inline-redirect" (click)="goToRecords()">
+        View Stock IN Records &rarr;
+      </button>
+    </div>
 
     <div class="si-section-head">
       <h3>Items</h3>
@@ -153,10 +174,22 @@
   </div>
 
   <!-- INV_STOCK_IN_DETAIL Records -->
-  <div class="si-card">
+  <div class="si-card" *ngIf="activeView() === 'records'">
     <div class="si-batches-head">
       <h3>Stock IN Records</h3>
-      <span>{{ batches().length }} records</span>
+      <div class="batches-head-actions">
+        <button
+          *ngIf="canReconcileExpired()"
+          type="button"
+          class="btn-reconcile"
+          [disabled]="reconciling()"
+          (click)="reconcileExpiredBatches()"
+          title="Check and update expired batches now"
+        >
+          {{ reconciling() ? 'Checking...' : 'Check Expired' }}
+        </button>
+        <span>{{ batches().length }} records</span>
+      </div>
     </div>
 
     <div class="si-table-wrap" [class.scan-dissolve]="scanPulse()">
@@ -173,6 +206,7 @@
             <th class="num">Rate (₹)</th>
             <th class="num">Total Value (₹)</th>
             <th>Expiry Date</th>
+            <th>Batch Status</th>
             <th>Invoice No</th>
             <th>Batch QR</th>
             <th class="center">QR Printed</th>
@@ -194,6 +228,17 @@
             <td class="num">₹ {{ b.RATE | number:'1.2-2' }}</td>
             <td class="num"><strong>₹ {{ b.TOTAL_VALUE | number:'1.2-2' }}</strong></td>
             <td>{{ b.EXPIRY_DATE || '—' }}</td>
+            <td>
+              <span
+                class="batch-status-pill"
+                [class.expired]="b.BATCH_STATUS === 'EXPIRED' || b.EXPIRED_QTY > 0"
+                [class.depleted]="b.BATCH_STATUS === 'DEPLETED' && b.EXPIRED_QTY === 0"
+                [class.active]="b.BATCH_STATUS !== 'EXPIRED' && b.BATCH_STATUS !== 'DEPLETED' && b.EXPIRED_QTY === 0"
+              >
+                {{ b.BATCH_STATUS }}
+              </span>
+              <div class="expired-qty-sub" *ngIf="b.EXPIRED_QTY > 0">Expired: {{ b.EXPIRED_QTY }}</div>
+            </td>
             <td>{{ b.INVOICE_NO || '—' }}</td>
             <td><code class="qr-code">{{ b.BATCH_QR_CODE }}</code></td>
             <td class="center">

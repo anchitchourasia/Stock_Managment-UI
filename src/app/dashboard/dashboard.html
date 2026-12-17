@@ -36,6 +36,16 @@
             <span class="edge-bar" aria-hidden="true"></span>
             <span class="rail-tip" *ngIf="isSidebarCollapsed">{{ item.name }}</span>
             <span class="nav-icon" [ngSwitch]="item.key">
+              <svg *ngSwitchCase="'stock-in'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <path d="M12 3V15M12 15L7.5 10.5M12 15L16.5 10.5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 17V19C4 20.1 4.9 21 6 21H18C19.1 21 20 20.1 20 19V17" stroke-linecap="round" />
+              </svg>
+
+              <svg *ngSwitchCase="'stock-out'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <path d="M12 15V3M12 3L7.5 7.5M12 3L16.5 7.5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 17V19C4 20.1 4.9 21 6 21H18C19.1 21 20 20.1 20 19V17" stroke-linecap="round" />
+              </svg>
+
               <svg *ngSwitchCase="'requests'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
                 <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
                 <rect x="9" y="3" width="6" height="4" rx="1" />

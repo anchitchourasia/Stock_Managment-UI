@@ -177,7 +177,7 @@
       <span class="mr-cap-text">{{ storyState().caption }}</span>
       <ng-container *ngIf="storyState().phase === 'ready' && selectedRequest() as sr">
         <button *ngIf="canStockOutRequest(sr)" type="button" class="mr-go" (click)="openInStockOut(sr.REQUEST_ID)">
-          Continue to Stock OUT &rarr;
+          Continue to Dispatch &rarr;
         </button>
       </ng-container>
     </div>
@@ -530,7 +530,7 @@
                 style="margin-left: 8px; color: #0e7490;"
                 (click)="openInStockOut(r.REQUEST_ID)"
               >
-                Stock OUT &rarr;
+                Dispatch &rarr;
               </button>
               <button
                 *ngIf="canEditModifyRequest(r)"
@@ -627,7 +627,7 @@
           class="btn-primary"
           (click)="openInStockOut(req.REQUEST_ID)"
         >
-          Open in Stock OUT &rarr;
+          Open in Dispatch &rarr;
         </button>
         <button
           *ngIf="(isApprover() || isAdmin()) && (req.STATUS === 'PENDING_HOD' || req.STATUS === 'HOD_APPROVED')"

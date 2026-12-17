@@ -101,8 +101,12 @@
 - **Navigation Menu (`menuItems` + Role Gates):**
   1. `Dashboard` → `/dashboard` (All roles)
   2. `Inventory` → `/inventory` (`ADMIN`, `APPROVER`, `ITEMISSUER`, `ITEMRECEIVER`, `STOREKEEPER`, `AUDITOR`)
-  3. `Stock IN` → `/stock-in` (`ADMIN`, `ITEMRECEIVER`, `STOREKEEPER`)
-  4. `Stock OUT` → `/stock-out` (`ADMIN`, `ITEMISSUER`, `STOREKEEPER`)
+  3. `Stock IN` (Expandable Submenu; `ADMIN`, `ITEMRECEIVER`, `STOREKEEPER`):
+     - `Receive Stock` → `/stock-in`
+     - `Stock IN Records` → `/stock-in/records`
+  4. `Dispatch` (Expandable Submenu; `ADMIN`, `ITEMISSUER`, `STOREKEEPER`):
+     - `Issue Stock` → `/stock-out`
+     - `Dispatch Records` → `/stock-out/records`
   5. `Material Requests` (Expandable Submenu):
      - `New Request` → `/material-requests/new`
      - `Approvals` → `/material-requests/approvals` (`ADMIN`, `APPROVER`)
@@ -116,18 +120,18 @@
   8. `Reports` → `/reports` (`ADMIN`, `ITEMISSUER`, `ITEMRECEIVER`, `STOREKEEPER`, `AUDITOR`, `REQUESTER`)
   9. `Logout` button pinned at bottom of drawer/sidebar.
 - **Topbar Features:**
-  - **Quick Search (`globalSearch`):** Searches `quickTargets` filtered by user roles (`Dashboard Overview`, `Item Master (Inventory)`, `Stock IN (FIFO Receipts)`, `Stock OUT (FIFO Issue)`, `Material Requests & Approvals`, `Material Returns`, `Audit Logs`, `Reports & Analytics`).
+  - **Quick Search (`globalSearch`):** Searches `quickTargets` filtered by user roles (`Dashboard Overview`, `Item Master (Inventory)`, `Stock IN (FIFO Receipts)`, `Dispatch (FIFO Issue)`, `Material Requests & Approvals`, `Material Returns`, `Audit Logs`, `Reports & Analytics`).
   - **Workflow Notification Bell:**
-    - Polls every 10s + refreshes on route navigation & bell tap.
+    - Polls every 30s + refreshes on route navigation & bell tap.
     - Role-based queues:
       - `APPROVER` / `ADMIN`: `PENDING_HOD` requests → `/material-requests/approvals?tab=hod&requestId=<id>`
       - `ADMIN`: `HOD_APPROVED` requests → `/material-requests/approvals?tab=admin&requestId=<id>`
-      - `ITEMISSUER` / `STOREKEEPER` / `ADMIN`: `APPROVED`, `PARTIAL`, `PARTIALLY_ISSUED` requests → `/stock-out?requestId=<id>`
+      - `ITEMISSUER` / `STOREKEEPER` / `ADMIN`: `APPROVED`, `PARTIAL`, `PARTIALLY_ISSUED` requests → `/stock-out?requestId=<id>` (labels: `Ready for Dispatch`, `Approved · Ready for Dispatch`)
       - `APPROVER` / `ITEMRECEIVER` / `STOREKEEPER` / `ADMIN`: `SUBMITTED` / `RECEIVED` returns → `/material-returns/inspect?returnId=<id>`
       - `REQUESTER`: Own active/recent requests & returns.
     - Tapping a notification deep-links & auto-dismisses its `dismissKey` (`ims_dismissed_notifs`).
   - **Profile Pill & Menu:** Shows `empName (empCode)`, `deptName · roles`, initials avatar, and Sign Out.
-- **Dashboard Body (Role-Scoped Modes + 10s Auto-Refresh):**
+- **Dashboard Body (Role-Scoped Modes + 30s Auto-Refresh):**
   - **Warehouse/Admin Mode** (`ADMIN`, `ITEMISSUER`, `ITEMRECEIVER`, `STOREKEEPER`, `AUDITOR`):
     - **4 KPI Cards:** `Total Inventory Value`, `Total Stock Items`, `Low Stock Alerts`, `Pending Approvals`.
     - **Inventory Value by Category** (Interactive Donut Chart with 2-decimal percentages).
@@ -157,7 +161,7 @@
   - `src/app/shared/excel-export.ts`
 - **UI Features & Labels:**
   - **Filters:** Search (`Item Code`, `Item Name`, `Barcode/QR`), Category dropdown, Cascaded Sub-Category dropdown, Unit dropdown, Status filter (`ALL`, `ACTIVE`, `INACTIVE`, `BLOCKED`, `LOW_STOCK`, `OUT_OF_STOCK`), `In Stock Only` toggle.
-  - **Table / Mobile Card List:** `Item Code`, `Item Name`, `Category / Sub-Category`, `Unit`, `Quantity` (read-only), `Min Stock`, `Cost Price (₹)`, `Last Purchase Price (₹)`, `Status` badge, `Actions` (`View Details & QR`, `Edit` [`ADMIN`], `Block / Unblock for Issue` [`ADMIN`, `STOREKEEPER`]).
+  - **Table / Mobile Card List:** `Item Code`, `Item Name`, `Category / Sub-Category`, `Unit`, `Quantity` (read-only), `Min Stock`, `Cost Price (₹)`, `Last Purchase Price (₹)`, `Status` badge, `Actions` (`View Details & QR`, `Edit` [`ADMIN`], `Block / Unblock for Issue` [`ADMIN`, `STOREKEEPER`] — prompt references `Dispatch`).
   - **Add / Edit Item Modal (`ADMIN`):**
     - Fields: `Item Code` (auto-generated `ITM-XXXX`), `Item Name *`, `Category *`, `Sub-Category`, `Unit *`, `Min Stock Level` (2dp), `Auto-Approve Max Qty`, `Standard Cost Price (₹)` (2dp).
     - **Optimistic Locking (`HIGH-10`):** Sends `version` on `PUT`; on `409 CONCURRENT_MODIFICATION`, displays conflict prompt with `Refresh Item` button.
@@ -168,9 +172,12 @@
 
 ---
 
-## 4. Stock IN (`/stock-in`)
+## 4. Stock IN (`/stock-in` & `/stock-in/records`)
 
 - **Allowed Roles:** `ADMIN`, `ITEMRECEIVER`, `STOREKEEPER`
+- **Views:**
+  - `/stock-in` — **Receive Stock** (Receipt Entry Form)
+  - `/stock-in/records` — **Stock IN Records** (Batch Ledger, QR Print & Expiry Reconciliation)
 - **Web Source Files:**
   - `src/app/stock-in/stock-in.ts`
   - `src/app/stock-in/stock-in.html`
@@ -178,39 +185,56 @@
   - `src/app/services/inventory.service.ts`
   - `src/app/shared/qty-validation.ts` (`validateWholeQty`, `validateQty2dp`)
 - **UI Features & Labels:**
-  - **Receipt Header:** `In Date`, `Vendor *` (from `CatalogService.getVendors(true)`), `Invoice No`, `Invoice File` (file picker), `Received By` (logged-in `empCode`).
+  - **Redirect Navigation:** Header button `Stock IN Records →` on `/stock-in` (plus inline `View Stock IN Records →` in the post-submit success banner) and `← Receive Stock` on `/stock-in/records`.
+  - **Receipt Header (`/stock-in`):** `In Date`, `Vendor *` (from `CatalogService.getVendors(true)`), `Invoice No`, `Invoice File` (file picker), `Received By` (logged-in `empCode`).
   - **Multi-Line Items:** `Item *`, `Quantity In *` (whole integers only, `step="1"`, `min="1"`), `Rate (₹) *` (2dp), `Expiry Date` (optional), `Line Total (₹)`, `+ Add Row` / Remove row, `Grand Total (₹)`.
   - **Submit Guard (`MED-14`):** Double-submit guard (`if (submitting()) return;`).
-  - **Stock IN Records List:** `Stock IN ID`, `In Date`, `Item Code & Name`, `Vendor`, `Qty In`, `Remaining Qty`, `Rate (₹)`, `Total Value (₹)`, `Expiry Date`, `Invoice No`, `Batch QR Code` (`<ITEM_CODE>|<STOCK_IN_ID>`), `QR Printed` flag.
+  - **Stock IN Records List (`/stock-in/records`):** `Stock IN ID`, `In Date`, `Item Code & Name`, `Vendor`, `Received By`, `Qty In`, `Remaining Qty`, `Rate (₹)`, `Total Value (₹)`, `Expiry Date`, `Batch Status` (`ACTIVE` green | `EXPIRED` red + `Expired: <qty>` | `DEPLETED` slate), `Invoice No`, `Batch QR Code` (`<ITEM_CODE>|<STOCK_IN_ID>`), `QR Printed` flag.
+  - **Check Expired Button (`ADMIN`, `STOREKEEPER`, `AUDITOR`):** Triggers `POST /stock-in/reconcile-expired` on demand to quarantine expired batches and refresh the list.
   - **QR Print Preview Modal:** Preview batch QR label and `Mark QR Printed` (`PATCH /stock-in/{id}/qr-printed`).
   - **Scan Dissolve Feedback:** Brief visual highlight pulse on records list when new batches save.
-  - **Export to Excel** button.
-- **APIs Used (`InventoryService`):** `GET /stock-in`, `POST /stock-in`, `PATCH /stock-in/{stockInId}/qr-printed`.
+  - **Export to Excel** button (includes `Batch Status` and `Expired Qty`).
+- **APIs Used (`InventoryService`):** `GET /stock-in`, `POST /stock-in`, `PATCH /stock-in/{stockInId}/qr-printed`, `POST /stock-in/reconcile-expired`.
 
 ---
 
-## 5. Stock OUT (`/stock-out`)
+## 5. Dispatch — formerly Stock OUT (`/stock-out` & `/stock-out/records`)
+
+> **Terminology Note:** Routes remain `/stock-out` and `/stock-out/records`, while all user-facing UI labels use **Dispatch** (`Dispatch`, `Dispatch Records`, `Dispatch Transaction Ledger`).
 
 - **Allowed Roles:** `ADMIN`, `ITEMISSUER`, `STOREKEEPER`
+- **Views:**
+  - `/stock-out` — **Issue Stock** (Dispatch Entry Form)
+  - `/stock-out/records` — **Dispatch Records** (Request-Grouped Dispatch Transaction Ledger & Traceability)
 - **Web Source Files:**
   - `src/app/stock-out/stock-out.ts`
   - `src/app/stock-out/stock-out.html`
   - `src/app/stock-out/stock-out.css`
   - `src/app/services/inventory.service.ts`
   - `src/app/services/request.service.ts`
+  - `src/app/shared/workflow-tracker/workflow-tracker.ts`
 - **UI Features & Labels:**
+  - **Redirect Navigation:** Header button `Dispatch Records →` on `/stock-out` (plus inline `View Dispatch Records →` in the post-dispatch success banner) and `← Issue Stock` on `/stock-out/records`.
   - **Deep-Link Support:** Supports `/stock-out?requestId=<id>` from Notification Bell or Material Requests (`All Requests` / `Inspect` modal) to auto-select & auto-fill the form.
   - **Status Filter Chips:** `All`, `Approved`, `Partially Issued` with live counts (`unfulfilledRequests` excludes fulfilled/terminal requests).
-  - **Issue Header:** `Out Date` (locked readonly to today's date), `Request ID *` (`[APPROVED]` / `[PARTIALLY_ISSUED]`), `Out By (Emp Code)` (locked readonly to logged-in `empCode`).
+  - **Issue Header (`/stock-out`):** `Out Date` (locked readonly to today's date), `Request ID *` (`[APPROVED]` / `[PARTIALLY_ISSUED]`), `Out By (Emp Code)` (locked readonly to logged-in `empCode`).
   - **Request-Driven Line Items:**
     - Populated automatically from the selected request's remaining approved items (`(approvedQty || requestQty) - issuedQty`).
     - **FIFO Batch Selection:** Auto-selects oldest available batch (`IN_DATE ASC`) with `REMAINING_QTY > 0`; user can switch batch if multiple exist.
-    - **Quantity Out:** Editable whole integer (`1 <= qty <= min(MAX_QUANTITY_OUT, AVAILABLE_QTY)`), displays `Avail: X · Req Rem: Y` or red `Out of Stock (0) — remove row` hint.
+    - **Quantity Out:** Editable whole integer (`1 <= qty <= min(MAX_QUANTITY_OUT, AVAILABLE_QTY)`), displays `Avail: X · Req Rem: Y`. If `AVAILABLE_QTY === 0` while catalog stock `> 0`, displays `0 active batches (Catalog: <N>)` and a mismatch error instead of `"Out of Stock (0)"`.
     - **Rate (₹) & Total Value (₹):** Strictly readonly, computed from selected/FIFO batch rate.
   - **Dispatch Road Animation (`dispatchPhase`):** `idle` → `loading` → `departing` → `arriving` truck animation on successful issue (adaptable to a compact mobile dispatch banner/Lottie/animation).
   - **Optimistic Issue Sync:** Immediately updates `requestDetailsMap` + 60s `sessionStorage` floor (`ims_stockout_recent_issues`) and quiet background re-syncs at `1.5s` and `3.5s` so issued requests vanish from the dropdown immediately.
-  - **Stock OUT Records List + Export to Excel.**
-- **APIs Used (`InventoryService`):** `GET /stock-in/available?itemId=...`, `GET /stock-out`, `POST /stock-out`.
+  - **Dispatch Records (`/stock-out/records`):**
+    - **4 KPI Cards:** `Requests Dispatched`, `Total Units Issued`, `Total Issued Value (₹)`, `Source Batches Used`.
+    - **Scalable Filter Bar (No unbounded dropdowns):** Text search (`Item, Batch ID / QR, Invoice`), compact `Request ID` input, compact `Emp Code` input, `From` / `to` `Out Date` range filter, and `Clear` button.
+    - **Request-Grouped Ledger (no Dispatch ID column):** Grouped by `Request ID` (`<id>` + entry count), `Out Date` (single or range), `Dispatched Items & Source Batches` (3-column aligned grid combining same item+batch entries: `Item Name + Code | Batch <id> | Qty <qty>`), `Issued By`, `Total Qty Out`, `Total Value (₹)`, and `Trace` button.
+    - **Stock Transaction Details Modal (`Trace`):**
+      1. `1. Stock Issued Details` (`Request ID`, `Out Date`, `Issued By`, `Items Dispatched`, `Total Quantity Out`, `Total Value`)
+      2. `2. Dispatched Items & Stock IN Batch Details` (per-item/batch cards with `Batch QR`, `Batch Status`, `Received Date`, `Expiry Date`, `Vendor`, `Invoice No`, `Received By`, `Batch Quantity Received`, `Batch Quantity Remaining`, and `Batch Quantity Expired` when `> 0`)
+      3. `3. Request <id> & Approval History` (Request metadata + shared `WorkflowTrackerComponent`)
+    - **Export to Excel** (`dispatch_records.xlsx`, grouped by Request ID without Dispatch ID, enriched with Batch QR, Batch In Date, Expiry, Status, Vendor, Invoice No).
+- **APIs Used (`InventoryService`):** `GET /stock-in/available?itemId=...`, `GET /stock-in`, `GET /stock-out`, `POST /stock-out`.
 
 ---
 
@@ -237,12 +261,12 @@
   - **View 2 — Approvals (`/approvals`):**
     - Tabs: `HOD Inbox (PENDING_HOD)` and `Admin Inbox (HOD_APPROVED)` + Department filter.
     - Supports deep-link `?tab=hod|admin&requestId=<id>`.
-    - **Line Item Review:** `Approved Qty` auto-filled with `Request Qty` (editable whole integer `> 0`), `Approval Remark`.
+    - **Line Item Review:** `Approved Qty` auto-filled with `Request Qty` (editable whole integer `1 <= approvedQty <= requestQty` — validated client-side via `validateApprovalQuantities()` before submit), `Approval Remark`.
     - **Actions:** `Approve` (`HOD Confirm` / `Admin Final Approve`), `Modify` (sends back to `MODIFY` with mandatory remark), `Reject` (with `ConfirmAction` modal & reason).
     - **Live Approval History (`WorkflowTrackerComponent`):** Glowing vertical timeline sorted by `ID ASC`, displaying `EMP-<code > · <name>`, stage icons, remarks, and timestamps.
   - **View 3 — All Requests (`/list`):**
     - Animated **Spotlight Status Tabs:** `ALL`, `PENDING_HOD`, `MODIFY`, `HOD_APPROVED`, `APPROVED`, `PARTIALLY_ISSUED`, `ISSUED`, `REJECTED`, `CANCELLED` with live counts.
-    - **Row Actions:** `Inspect` / `Track` (opens in-place modal with metadata, `WorkflowTrackerComponent` timeline, and line items), `Edit & Resubmit` (for creator when `MODIFY`), `Issue in Stock OUT` (for `ADMIN`, `ITEMISSUER`, `STOREKEEPER` when `APPROVED`/`PARTIALLY_ISSUED` → `/stock-out?requestId=<id>`).
+    - **Row Actions:** `Inspect` / `Track` (opens in-place modal with metadata, `WorkflowTrackerComponent` timeline, and line items), `Edit & Resubmit` (for creator when `MODIFY`), `Dispatch →` / `Open in Dispatch →` (for `ADMIN`, `ITEMISSUER`, `STOREKEEPER` when `APPROVED`/`PARTIALLY_ISSUED` → `/stock-out?requestId=<id>`).
     - **Export to Excel** button.
 - **APIs Used (`RequestService`):** `GET /material-requests`, `GET /material-requests/{id}`, `POST /material-requests`, `PUT /material-requests/{id}`, `POST /material-requests/{id}/approve`, `POST /material-requests/{id}/request-modification`, `POST /material-requests/{id}/reject`.
 
@@ -288,7 +312,7 @@
   - `src/app/services/audit.service.ts`
   - `src/app/shared/smart-date/smart-date.ts`, `.html`, `.css`
 - **UI Features & Labels:**
-  - **Filters:** `SmartDate` range (`fromDate <= toDate` validated), `Action Type` (`SUBMITTED`, `DRAFT`, `MODIFY_REQUESTED`, `RESUBMITTED`, `HOD_APPROVED`, `HOD_MODIFIED`, `APPROVED`, `PARTIAL_ISSUED`, `ISSUED`, `REJECTED`, `CANCELLED`, `RECEIVED`, `STOCK_IN`, `STOCK_OUT`, `INSERT`, `UPDATE`), `Table Name` (`INV_CATEGORY_MASTER`, `INV_SUB_CATEGORY_GROUPS`, `INV_ITEM_MASTER`, `INV_STOCK_IN_DETAIL`, `INV_STOCK_OUT_DETAIL`, `INV_MATERIAL_REQUESTS`, `INV_MATERIAL_RETURNS`), `User ID`, `Record ID` (numeric check), `Page Size` (`50`, `100`, `200`, `500`).
+  - **Filters:** `SmartDate` range (`fromDate <= toDate` validated), `Action Type` (`SUBMITTED`, `DRAFT`, `MODIFY_REQUESTED`, `RESUBMITTED`, `HOD_APPROVED`, `HOD_MODIFIED`, `APPROVED`, `PARTIAL_ISSUED`, `ISSUED`, `REJECTED`, `CANCELLED`, `RECEIVED`, `STOCK_IN`, `STOCK_OUT`, `BATCH_EXPIRED`, `INSERT`, `UPDATE`), `Table Name` (`INV_CATEGORY_MASTER`, `INV_SUB_CATEGORY_GROUPS`, `INV_ITEM_MASTER`, `INV_STOCK_IN_DETAIL`, `INV_STOCK_OUT_DETAIL`, `INV_MATERIAL_REQUESTS`, `INV_MATERIAL_RETURNS`), `User ID`, `Record ID` (numeric check), `Page Size` (`50`, `100`, `200`, `500`).
   - **Table & JSON Diff Modal:** Displays `Audit ID`, `Action Date`, `User ID`, `Action Type`, `Table Name`, `Record ID`; tapping a row opens a JSON diff modal comparing `OLD_VALUE` vs `NEW_VALUE`.
   - **Export to Excel** button.
 - **APIs Used (`AuditService`):** `GET /audit-service/api/v1/audit-logs`.
@@ -306,10 +330,11 @@
   - `src/app/services/audit.service.ts`
   - `src/app/services/catalog.service.ts`
 - **UI Features & Labels:**
-  - **Cloud Cuts Header Band** + Refresh & Export buttons.
+  - **Cloud Cuts Header Band** + Refresh & Export buttons (`Export Stock Ledger`, `Export Expired Batches`, `Export Monthly Usage`).
   - **Analytics Cards:** `Category Consumption` bar/chart, `Department Consumption` (resolves `Dept #<id>` via `CatalogService.getDepartments()`), `Top Consuming Department` highlight, `Monthly Usage` (`inQty`, `outQty`, `outValue`).
-  - **Current Stock Ledger Table / Cards:** `Item Code`, `Item Name`, `Total IN`, `Total OUT`, `Closing Stock`, `Min Stock Level`, `Status` (`In Stock`, `Low Stock`, `Out of Stock`, `Blocked`) + `Export Ledger to Excel`.
-- **APIs Used:** `InventoryService.getStockLedger(0, 100)`, `AuditService.getDashboardAnalytics()`, `CatalogService.getDepartments()`.
+  - **Current Stock Ledger Table / Cards:** `Item Code`, `Item Name`, `Total IN`, `Total OUT`, `Expired`, `Closing Stock` (`Total IN - Total OUT - Expired`), `Min Stock Level`, `Status` (`In Stock`, `Low Stock`, `Out of Stock`, `Blocked`) + `Export Stock Ledger`.
+  - **Expired & Quarantined Batches Card:** Displays batch-level expired stock (`Batch ID`, `Batch QR`, `Item`, `In Date`, `Expiry Date`, `Qty IN`, `Expired Qty`, `Loss Value (₹)`, `Status: EXPIRED`) with header totals (`<N> batches · <units> units · ₹ <loss value>`) + `Export Expired Batches` (`expired_batches_report.xlsx`).
+- **APIs Used:** `InventoryService.getStockLedger(0, 100)`, `InventoryService.getStockIn(0, 200)` (for expired batches), `AuditService.getDashboardAnalytics()`, `CatalogService.getDepartments()`.
 
 ---
 
